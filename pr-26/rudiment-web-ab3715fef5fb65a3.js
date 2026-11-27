@@ -218,6 +218,10 @@ function __wbg_get_imports() {
             const ret = arg0.appendChild(arg1);
             return ret;
         }, arguments); },
+        __wbg_audioOutputRunning_3f681572939d73a4: function() {
+            const ret = rudiment.audioOutputRunning();
+            return ret;
+        },
         __wbg_autoConnectMidi_0a61ea5f124ba1b6: function(arg0) {
             const ret = rudiment.autoConnectMidi(arg0);
             return ret;
