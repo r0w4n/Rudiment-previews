@@ -45189,11 +45189,11 @@ var RudimentBridge = (() => {
       const voice = new Voice({ numBeats: (lastBar - firstBar) * metersPerBar, beatValue: 4 }).setStrict(false);
       voice.addTickables(rowTickables);
       new Formatter().joinVoices([voice]).format([voice], staves[row].getNoteEndX() - staves[row].getNoteStartX());
-      const firstSlot = barSlots.get(firstBar)?.[0], firstContext = firstSlot?.getTickContext();
-      const rowStartRelativeX = firstSlot && firstContext ? firstSlot.getX() + firstSlot.getGlyphWidth() / 2 : 0;
+      const firstSlot = barSlots.get(firstBar)?.[0];
+      const stavePadding = Metrics.get("Stave.padding", 0);
+      const rowStartRelativeX = (firstSlot ? firstSlot.getGlyphWidth() / 2 : 0) + stavePadding;
       const rowStartX = staves[row].getNoteStartX() + rowStartRelativeX;
       const barlineX = staves[row].getX() + staves[row].getWidth();
-      const stavePadding = Metrics.get("Stave.padding", 0);
       for (let bar = firstBar; bar < lastBar; bar++) {
         const layout = barLayouts[bar], xStart = rowStartX + (bar - firstBar) * barWidth;
         const beatSpan = bar === lastBar - 1 ? Math.max(1, barlineX - xStart) : barWidth;
@@ -45418,7 +45418,7 @@ var RudimentBridge = (() => {
       noteByBeatInstrument.set(`${Number(meta.beat).toFixed(6)}|${instrumentForHit(meta.hit)}`, meta);
       notesByRow[meta.row]?.push(meta);
     }
-    scoreData = { notes: notesMeta, notesByRow, noteByExpectedId, noteByBeatInstrument, headYCache: /* @__PURE__ */ new WeakMap(), appliedExpectedJudgements: /* @__PURE__ */ new Map(), markerLayer: markers, paintedGroups: /* @__PURE__ */ new Set(), svg, playhead: line, playheadOverlay: overlay, playheadPreview: preview, totalBeats: barCount * metersPerBar, meter: metersPerBar, container: element2, bars: barLayouts, viewportWidth: width, viewportHeight, rowHeight: scoreRowHeight, maxScroll: Math.max(0, height - viewportHeight), cameraY: element2.scrollTop, preserveCameraBar: null, preserveViewportOnRewind: false, lastPlayheadRow: -1, lastPlayheadVisible: false, exercise, lastBeat: -Infinity, lastJudgements: [] };
+    scoreData = { notes: notesMeta, notesByRow, noteByExpectedId, noteByBeatInstrument, headYCache: /* @__PURE__ */ new WeakMap(), appliedExpectedJudgements: /* @__PURE__ */ new Map(), appliedUnmatchedMarkers: /* @__PURE__ */ new Map(), markerLayer: markers, paintedGroups: /* @__PURE__ */ new Set(), svg, playhead: line, playheadOverlay: overlay, playheadPreview: preview, totalBeats: barCount * metersPerBar, meter: metersPerBar, container: element2, bars: barLayouts, viewportWidth: width, viewportHeight, rowHeight: scoreRowHeight, maxScroll: Math.max(0, height - viewportHeight), cameraY: element2.scrollTop, preserveCameraBar: null, preserveViewportOnRewind: false, lastPlayheadRow: -1, lastPlayheadVisible: false, exercise, lastBeat: -Infinity, lastJudgements: [] };
     playheadDebug.attachContainer(element2);
     if (scoreScrollContainer !== element2) {
       scoreScrollContainer?.removeEventListener("scroll", onScoreScroll);
@@ -45753,6 +45753,75 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     scoreData.headYCache?.set(head, value);
     return value;
   }
+  function unmatchedMarkerKey(result) {
+    return result.event_id ?? `${Number(result.actual_beat).toFixed(6)}|${result.judgement ?? ""}|${result.instrument ?? ""}`;
+  }
+  function sameUnmatchedMarker(left, right) {
+    if (left === right) return true;
+    if (!left || !right) return false;
+    return left.actual_beat === right.actual_beat && left.judgement === right.judgement && left.instrument === right.instrument && left.event_id === right.event_id;
+  }
+  function layoutUnmatchedMarker(circle, result) {
+    const position = positionAtBeat(result.actual_beat), nearest = nearestNoteInRow(position.row, result.actual_beat);
+    const y = noteHeadY(nearest, (position.y1 + position.y2) / 2);
+    circle.setAttribute("cx", String(position.x));
+    circle.setAttribute("cy", String(y));
+    circle.dataset.beat = String(result.actual_beat);
+    circle.dataset.systemRow = String(position.row);
+    circle.dataset.judgement = result.judgement;
+    circle.setAttribute("aria-label", `Unmatched strike at beat ${Number(result.actual_beat).toFixed(2)}`);
+  }
+  function createUnmatchedMarker(result) {
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    circle.setAttribute("class", "unmatched-hit-marker");
+    circle.setAttribute("r", "4");
+    layoutUnmatchedMarker(circle, result);
+    return circle;
+  }
+  function applyUnmatchedMarkers(judgements) {
+    const markers = scoreData.markerLayer ?? scoreData.svg?.querySelector("#unmatched-markers");
+    const applied = scoreData.appliedUnmatchedMarkers ?? /* @__PURE__ */ new Map();
+    scoreData.appliedUnmatchedMarkers = applied;
+    if (!markers) {
+      applied.clear();
+      return;
+    }
+    const next = /* @__PURE__ */ new Map(), order = [], seen = /* @__PURE__ */ new Map();
+    for (const result of judgements) {
+      if (Number.isFinite(result.expected_beat) || !Number.isFinite(result.actual_beat)) continue;
+      if (result.judgement !== "extra" && result.judgement !== "wrong_instrument") continue;
+      const base = unmatchedMarkerKey(result), occurrence = seen.get(base) ?? 0;
+      seen.set(base, occurrence + 1);
+      const key = `${base}#${occurrence}`;
+      if (next.has(key)) continue;
+      next.set(key, result);
+      order.push(key);
+    }
+    for (const [key, entry] of applied) if (!next.has(key)) {
+      entry.circle.remove();
+      applied.delete(key);
+    }
+    for (const key of order) {
+      const result = next.get(key), entry = applied.get(key);
+      if (entry) {
+        if (!sameUnmatchedMarker(entry.result, result)) {
+          layoutUnmatchedMarker(entry.circle, result);
+          entry.result = result;
+        }
+      } else {
+        applied.set(key, { result, circle: createUnmatchedMarker(result) });
+      }
+    }
+    let index = 0;
+    for (const key of order) {
+      const circle = applied.get(key).circle, child = markers.children[index];
+      if (child !== circle) markers.insertBefore(circle, child ?? null);
+      index++;
+    }
+    if (markers.children.length !== order.length) {
+      markers.replaceChildren(...order.map((key) => applied.get(key).circle));
+    }
+  }
   function applyJudgements(judgements) {
     if (!diagnostics.visualFeedback) return;
     if (judgements === scoreData.lastJudgements) return;
@@ -45763,26 +45832,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     for (const [key, result] of previous) if (!next.has(key) || !sameJudgement(next.get(key), result)) clearExpectedJudgement(result, touchedGroups);
     for (const [key, result] of next) if (!previous.has(key) || !sameJudgement(previous.get(key), result)) paintExpectedJudgement(result, touchedGroups);
     scoreData.appliedExpectedJudgements = next;
-    const markers = scoreData.markerLayer ?? scoreData.svg.querySelector("#unmatched-markers");
-    const markerResults = [];
-    for (const result of judgements) if (!Number.isFinite(result.expected_beat) && Number.isFinite(result.actual_beat) && (result.judgement === "extra" || result.judgement === "wrong_instrument")) markerResults.push(result);
-    if (markerResults.length || markers?.firstChild) {
-      markers?.replaceChildren();
-      for (const result of markerResults) {
-        const position = positionAtBeat(result.actual_beat), nearest = nearestNoteInRow(position.row, result.actual_beat);
-        const y = noteHeadY(nearest, (position.y1 + position.y2) / 2);
-        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        circle.setAttribute("class", "unmatched-hit-marker");
-        circle.setAttribute("cx", String(position.x));
-        circle.setAttribute("cy", String(y));
-        circle.setAttribute("r", "4");
-        circle.dataset.beat = String(result.actual_beat);
-        circle.dataset.systemRow = String(position.row);
-        circle.dataset.judgement = result.judgement;
-        circle.setAttribute("aria-label", `Unmatched strike at beat ${Number(result.actual_beat).toFixed(2)}`);
-        markers?.appendChild(circle);
-      }
-    }
+    applyUnmatchedMarkers(judgements);
     performanceProfile.record("feedback_paint_work_ms", performance.now() - profileStart);
   }
   function updateScore(beat, judgements, loopAware = false, leadInBeat = null) {
@@ -45905,6 +45955,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     scoreData.lastJudgements = empty;
     scoreData.appliedExpectedJudgements = /* @__PURE__ */ new Map();
     (scoreData.markerLayer ?? scoreData.svg?.querySelector("#unmatched-markers"))?.replaceChildren();
+    scoreData.appliedUnmatchedMarkers = /* @__PURE__ */ new Map();
     if (preserveViewport) {
       scoreData.cameraY = scoreData.container.scrollTop;
       scoreData.preserveViewportOnRewind = true;
