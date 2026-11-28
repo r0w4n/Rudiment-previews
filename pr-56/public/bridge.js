@@ -43845,7 +43845,7 @@ var RudimentBridge = (() => {
   var SYSTEM_MARK_BASELINE_CLEARANCE = 24;
   var bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
   var publicAsset = (path) => new URL(path, bridgeUrl).toString();
-  var BRIDGE_BUILD = "20261128-1";
+  var BRIDGE_BUILD = "20261128-2";
   var diagnosticsParams = new URLSearchParams(location.search);
   var diagnosticsDefault = {
     referenceOverlay: diagnosticsParams.get("playhead-debug") === "1",
@@ -43881,8 +43881,9 @@ var RudimentBridge = (() => {
     }
   }
   async function saveLastImport(hash) {
-    const db = await dbPromise, current = await db.get("settings", "app");
-    await db.put("settings", { key: "app", value: { ...current?.value || {}, lastImportHash: hash || null } });
+    const db = await dbPromise, tx = db.transaction("settings", "readwrite"), current = await tx.store.get("app");
+    await tx.store.put({ key: "app", value: { ...current?.value || {}, lastImportHash: hash || null } });
+    await tx.done;
   }
   var put = async (store, value) => (await dbPromise).put(store, value);
   var all = async (store) => (await dbPromise).getAll(store);
