@@ -43845,7 +43845,7 @@ var RudimentBridge = (() => {
   var SYSTEM_MARK_BASELINE_CLEARANCE = 24;
   var bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
   var publicAsset = (path) => new URL(path, bridgeUrl).toString();
-  var BRIDGE_BUILD = "20261125-1";
+  var BRIDGE_BUILD = "20261128-1";
   var diagnosticsParams = new URLSearchParams(location.search);
   var diagnosticsDefault = {
     referenceOverlay: diagnosticsParams.get("playhead-debug") === "1",
@@ -44913,6 +44913,7 @@ var RudimentBridge = (() => {
   var scoreData = { notes: [], svg: null, playhead: null, playheadOverlay: null, markerLayer: null, paintedGroups: /* @__PURE__ */ new Set(), totalBeats: 16, meter: 4, container: null, bars: [], viewportWidth: 0, viewportHeight: 0, rowHeight: SCORE_ROW_HEIGHT, maxScroll: 0, cameraY: 0, preserveCameraBar: null, preserveViewportOnRewind: false, lastPlayheadRow: -1, lastPlayheadVisible: false, lastBeat: -Infinity, lastJudgements: [] };
   var pendingScoreFeedback = null;
   var pendingScoreFeedbackFrame = 0;
+  var pendingScoreFeedbackTask = 0;
   var selectedBars = /* @__PURE__ */ new Set();
   var scoreSelectionCallback = null;
   function applySelectedBarRange() {
@@ -45855,13 +45856,20 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
   function cancelQueuedScoreFeedback() {
     if (pendingScoreFeedbackFrame) cancelAnimationFrame(pendingScoreFeedbackFrame);
     pendingScoreFeedbackFrame = 0;
+    if (pendingScoreFeedbackTask) {
+      clearTimeout(pendingScoreFeedbackTask);
+      pendingScoreFeedbackTask = 0;
+    }
     pendingScoreFeedback = null;
   }
   function flushScoreFeedback() {
-    if (pendingScoreFeedbackFrame) {
-      cancelAnimationFrame(pendingScoreFeedbackFrame);
-      pendingScoreFeedbackFrame = 0;
-    }
+    cancelQueuedScoreFeedback();
+    const pending = pendingScoreFeedback;
+    pendingScoreFeedback = null;
+    if (pending && scoreData.svg && scoreData.notes.length) applyJudgements(pending);
+  }
+  function applyPendingScoreFeedback() {
+    pendingScoreFeedbackTask = 0;
     const pending = pendingScoreFeedback;
     pendingScoreFeedback = null;
     if (pending && scoreData.svg && scoreData.notes.length) applyJudgements(pending);
@@ -45873,9 +45881,8 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     if (pendingScoreFeedbackFrame) return;
     pendingScoreFeedbackFrame = requestAnimationFrame(() => {
       pendingScoreFeedbackFrame = 0;
-      const pending = pendingScoreFeedback;
-      pendingScoreFeedback = null;
-      if (pending && scoreData.svg && scoreData.notes.length) applyJudgements(pending);
+      if (!pendingScoreFeedback) return;
+      pendingScoreFeedbackTask = setTimeout(applyPendingScoreFeedback, 0);
     });
   }
   function clearScoreFeedback(preserveViewport = false) {
