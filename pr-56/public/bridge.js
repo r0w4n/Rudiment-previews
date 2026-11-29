@@ -43845,7 +43845,7 @@ var RudimentBridge = (() => {
   var SYSTEM_MARK_BASELINE_CLEARANCE = 24;
   var bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
   var publicAsset = (path) => new URL(path, bridgeUrl).toString();
-  var BRIDGE_BUILD = "20261128-2";
+  var BRIDGE_BUILD = "20261129-1";
   var diagnosticsParams = new URLSearchParams(location.search);
   var diagnosticsDefault = {
     referenceOverlay: diagnosticsParams.get("playhead-debug") === "1",
@@ -44758,7 +44758,7 @@ var RudimentBridge = (() => {
       visualMetronome.stop();
     },
     setTempo(bpm) {
-      const requested = Math.max(30, Math.min(240, Number(bpm) || 60)), run = this.activeRun;
+      const requested = Math.max(30, Math.min(250, Number(bpm) || 60)), run = this.activeRun;
       if (!run) return false;
       run.tempoScale = requested / run.sourceBpm;
       const transport = getTransport(), elapsed = elapsedTransportBeats(run, performance.now());
