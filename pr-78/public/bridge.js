@@ -45643,6 +45643,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
       if (diagnostics.referenceOverlay) document.documentElement.dataset.playheadDebug = "1";
       else delete document.documentElement.dataset.playheadDebug;
       if (diagnostics.referenceOverlay) {
+        if (scoreData.playhead) scoreData.lastPlayheadRow = -1;
         if (playheadDebug.run && !playheadDebug.raf) {
           playheadDebug.lastFrame = null;
           playheadDebug.raf = requestAnimationFrame((now2) => playheadDebug.frame(now2));
@@ -45955,7 +45956,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     if (beat >= 0) scoreData.preserveViewportOnRewind = false;
     scoreData.lastBeat = beat;
     if (playhead) {
-      const mirror = performanceProfile.enabled;
+      const mirror = performanceProfile.enabled || diagnostics.referenceOverlay;
       if (mirror) {
         playhead.setAttribute("x1", String(position.x));
         playhead.setAttribute("x2", String(position.x));
