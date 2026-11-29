@@ -44075,6 +44075,19 @@ var RudimentBridge = (() => {
       return true;
     }
   }
+  function savedOnboardingSkip() {
+    try {
+      return localStorage.getItem("rudiment-onboarding-skipped") === "true";
+    } catch {
+      return false;
+    }
+  }
+  function saveOnboardingSkip(skip) {
+    try {
+      localStorage.setItem("rudiment-onboarding-skipped", skip ? "true" : "false");
+    } catch {
+    }
+  }
   function saveNotationTheme(dark) {
     try {
       localStorage.setItem("rudiment-notation-theme", dark ? "dark" : "light");
@@ -44097,9 +44110,12 @@ var RudimentBridge = (() => {
     const popup = document.getElementById("metronome-popover");
     if (!popup || popup.classList.contains("hidden")) return;
     popup.style.setProperty("--metronome-offset-y", "0px");
+    popup.style.setProperty("--metronome-offset-x", "0px");
     const bounds = popup.getBoundingClientRect(), scale = bounds.width / popup.offsetWidth;
     const offset = Math.max(8 - bounds.top, Math.min(0, window.innerHeight - 8 - bounds.bottom));
     popup.style.setProperty("--metronome-offset-y", `${offset / scale}px`);
+    const xOffset = Math.max(8 - bounds.left, Math.min(0, window.innerWidth - 8 - bounds.right));
+    popup.style.setProperty("--metronome-offset-x", `${xOffset / scale}px`);
   }
   var metronomePopoverObserver;
   document.addEventListener("click", (event) => {
@@ -44128,6 +44144,22 @@ var RudimentBridge = (() => {
     lastStep: null,
     lastArmedStep: null,
     lastDisplayBeat: null,
+    // Cached root handle. The F16 audit found the metronome ran a
+    // document.getElementById query inside every animation frame (render), every
+    // scheduled even beat (armNeedle) and every pulse observation (pulse) - all
+    // inside the same callback batch as the notation playhead commit. The root
+    // is a static practice-control node, so it is cached with an isConnected
+    // guard (same staleness policy as the beat dots) and re-queried only if the
+    // node was ever replaced. The duration and light-direction caches below
+    // likewise avoid a per-beat effect.getTiming()/updateTiming round trip on
+    // the animation timeline. None of this changes when anything is armed or
+    // anchored: all timing decisions still use the authoritative schedule time.
+    root: null,
+    needleDuration: 0,
+    metronomeRoot() {
+      if (!this.root || !this.root.isConnected) this.root = document.getElementById("visual-metronome");
+      return this.root;
+    },
     schedule(performanceTime, beat, meter, subdivision, beatMs) {
       if (!(diagnostics.metronomeVisual || diagnostics.metronomeNeedle || diagnostics.metronomePulses)) return;
       const step = Math.round(beat * Math.max(1, subdivision));
@@ -44136,15 +44168,25 @@ var RudimentBridge = (() => {
       if (step !== this.lastArmedStep) {
         this.lastArmedStep = step;
         const onBeat = Number.isInteger(beat);
-        if (diagnostics.metronomePulses && onBeat) this.armPulse(event);
-        if (diagnostics.metronomeVisual && onBeat) this.armLights(event);
+        if (diagnostics.metronomePulses && onBeat) {
+          const pulseStart = performanceProfile.enabled ? performance.now() : 0;
+          this.armPulse(event);
+          if (pulseStart) performanceProfile.record("metronome_pulse_arm_ms", performance.now() - pulseStart);
+        }
+        if (diagnostics.metronomeVisual && onBeat) {
+          const lightStart = performanceProfile.enabled ? performance.now() : 0;
+          this.armLights(event);
+          if (lightStart) performanceProfile.record("metronome_lights_arm_ms", performance.now() - lightStart);
+        }
         if (diagnostics.metronomeNeedle && onBeat && Math.abs(beat) % 2 === 0) {
+          const needleStart = performanceProfile.enabled ? performance.now() : 0;
           this.armNeedle(performanceTime, beatMs);
+          if (needleStart) performanceProfile.record("metronome_needle_arm_ms", performance.now() - needleStart);
         }
       }
     },
     armNeedle(performanceTime, beatMs) {
-      const root = document.getElementById("visual-metronome");
+      const root = this.metronomeRoot();
       if (!root) return;
       root.classList.add("active");
       if (!this.needle || !this.needle.isConnected || !this.needleAnimation) {
@@ -44156,17 +44198,21 @@ var RudimentBridge = (() => {
           { transform: `translate3d(${-this.needleTravel}px,0,0)` },
           { transform: `translate3d(${this.needleTravel}px,0,0)` }
         ], { duration: beatMs, iterations: Infinity, direction: "alternate", easing: "ease-in-out", fill: "backwards" });
-        if (this.needleAnimation) this.needleAnimation.startTime = performanceTime;
+        if (this.needleAnimation) {
+          this.needleAnimation.startTime = performanceTime;
+          this.needleDuration = beatMs;
+        }
         return;
       }
       const cycle = 2 * beatMs, animation = this.needleAnimation;
       const phase = Math.abs((performanceTime - animation.startTime) % cycle);
-      if (animation.effect.getTiming().duration === beatMs && Math.min(phase, cycle - phase) < 2) return;
+      if (this.needleDuration === beatMs && Math.min(phase, cycle - phase) < 2) return;
       animation.effect.updateTiming({ duration: beatMs });
+      this.needleDuration = beatMs;
       animation.startTime = performanceTime - cycle;
     },
     armPulse(event) {
-      const root = document.getElementById("visual-metronome");
+      const root = this.metronomeRoot();
       if (!root) return;
       const dots = this.beatDots(root);
       const index = (Math.floor(event.beat) % event.meter + event.meter) % event.meter;
@@ -44194,7 +44240,7 @@ var RudimentBridge = (() => {
       return this.dots;
     },
     armLights(event) {
-      const root = document.getElementById("visual-metronome");
+      const root = this.metronomeRoot();
       if (!root) return;
       const dots = this.beatDots(root);
       const index = (event.beat % event.meter + event.meter) % event.meter;
@@ -44210,12 +44256,17 @@ var RudimentBridge = (() => {
           [{ opacity: 0 }, { opacity: 1 }],
           { duration: 90, fill: "backwards" }
         );
+        dot.lightDirection = null;
       }
-      dot.lightAnimation.effect.updateTiming({ direction: lit ? "normal" : "reverse" });
+      const direction = lit ? "normal" : "reverse";
+      if (dot.lightDirection !== direction) {
+        dot.lightAnimation.effect.updateTiming({ direction });
+        dot.lightDirection = direction;
+      }
       dot.lightAnimation.startTime = startTime;
     },
     pulse(event) {
-      const root = document.getElementById("visual-metronome");
+      const root = this.metronomeRoot();
       if (!root) return;
       performanceProfile.record("metronome_visual_jitter_ms", performance.now() - event.performanceTime);
       root.dataset.pulse = String(event.step);
@@ -44223,7 +44274,7 @@ var RudimentBridge = (() => {
     },
     render(beat, meter, subdivision, now2) {
       if (!(diagnostics.metronomeVisual || diagnostics.metronomeNeedle || diagnostics.metronomePulses)) return;
-      const root = document.getElementById("visual-metronome");
+      const root = this.metronomeRoot();
       if (!root) return;
       meter = Math.max(1, Math.round(meter));
       subdivision = Math.max(1, subdivision);
@@ -44254,7 +44305,7 @@ var RudimentBridge = (() => {
     // sweep needle's highlighted colour rides the same 'active' class, so it
     // stays while the needle switch is on.
     clearLabels() {
-      const root = document.getElementById("visual-metronome");
+      const root = this.metronomeRoot();
       if (!root) return;
       root.classList.remove("count-in");
       if (!diagnostics.metronomeNeedle) root.classList.remove("active");
@@ -44265,6 +44316,7 @@ var RudimentBridge = (() => {
         dot.classList.remove("current");
         dot.lightAnimation?.cancel();
         dot.lightAnimation = null;
+        dot.lightDirection = null;
       });
       this.lastLitIndex = null;
       root.setAttribute("aria-label", "Metronome settings");
@@ -44277,7 +44329,8 @@ var RudimentBridge = (() => {
       this.dots = null;
       this.lastLitIndex = null;
       this.needle = null;
-      const root = document.getElementById("visual-metronome");
+      this.needleDuration = 0;
+      const root = this.metronomeRoot();
       if (!root) return;
       root.classList.remove("active", "count-in");
       this.needleAnimation?.cancel();
@@ -44292,6 +44345,7 @@ var RudimentBridge = (() => {
         dot.pulseAnimation = null;
         dot.lightAnimation?.cancel();
         dot.lightAnimation = null;
+        dot.lightDirection = null;
         const glow = dot.firstElementChild;
         glow?.glowAnimation?.cancel();
         if (glow) glow.glowAnimation = null;
@@ -45609,6 +45663,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     if (name === "metronomeNeedle" && !diagnostics.metronomeNeedle) {
       visualMetronome.needleAnimation?.cancel();
       visualMetronome.needleAnimation = null;
+      visualMetronome.needleDuration = 0;
     }
     if (name === "metronomePulses" && !diagnostics.metronomePulses) {
       const root = document.getElementById("visual-metronome");
@@ -45659,10 +45714,41 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
   function expectedJudgementKey(result) {
     return result.expected_id ? `id:${result.expected_id}` : `beat:${Number(result.expected_beat).toFixed(6)}|${result.instrument ?? ""}`;
   }
-  function sameJudgement(left, right) {
+  var feedbackWrites = 0;
+  var feedbackGeometryFallbacks = 0;
+  var feedbackReused = 0;
+  function countFeedbackWrite() {
+    if (performanceProfile.enabled) feedbackWrites++;
+  }
+  function setFeedbackAttribute(element2, name, value) {
+    if (element2.getAttribute(name) === value) return;
+    element2.setAttribute(name, value);
+    countFeedbackWrite();
+  }
+  function setFeedbackDataset(element2, name, value) {
+    if (element2.dataset[name] === value) return;
+    element2.dataset[name] = value;
+    countFeedbackWrite();
+  }
+  function removeFeedbackDataset(element2, name) {
+    if (element2.dataset[name] === void 0) return;
+    delete element2.dataset[name];
+    countFeedbackWrite();
+  }
+  function visibleJudgement(result) {
+    const judgement = result.judgement === "on_time" ? result.excellent ? "perfect" : "good" : result.excellent ? "perfect" : result.judgement;
+    const hasOffset = judgement !== "missed" && Number.isFinite(result.error_ms);
+    return {
+      judgement,
+      halo: ["perfect", "good", "early", "late"].includes(judgement),
+      label: `${judgement.replace("_", " ")}${hasOffset ? ` ${Number(result.error_ms) >= 0 ? "+" : ""}${Number(result.error_ms).toFixed(0)} milliseconds` : ""}`
+    };
+  }
+  function sameVisibleJudgement(left, right) {
     if (left === right) return true;
     if (!left || !right) return false;
-    return left.expected_id === right.expected_id && left.iteration === right.iteration && left.expected_beat === right.expected_beat && left.actual_beat === right.actual_beat && left.instrument === right.instrument && left.judgement === right.judgement && left.error_ms === right.error_ms && left.excellent === right.excellent && left.note_score === right.note_score && left.event_id === right.event_id && left.confirmed === right.confirmed;
+    const leftVisible = visibleJudgement(left), rightVisible = visibleJudgement(right);
+    return leftVisible.judgement === rightVisible.judgement && leftVisible.label === rightVisible.label;
   }
   function noteForJudgement(result) {
     return (result.expected_id && scoreData.noteByExpectedId?.get(result.expected_id)) ?? scoreData.noteByBeatInstrument?.get(`${Number(result.expected_beat).toFixed(6)}|${result.instrument ?? "snare"}`) ?? scoreData.notes.find((note) => Math.abs(note.beat - result.expected_beat) < 1e-3 && (!result.instrument || instrumentForHit(note.hit) === result.instrument));
@@ -45671,50 +45757,66 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     const meta = noteForJudgement(result), group = meta?.group ?? meta?.note.getSVGElement?.();
     if (!group) return;
     const noteheads = meta?.noteheads ?? group.querySelectorAll(".vf-notehead"), notehead = meta?.notehead ?? noteheads[meta?.headIndex ?? 0] ?? noteheads[0];
-    if (noteheads.length <= 1) delete group.dataset.judgement;
+    if (noteheads.length <= 1) removeFeedbackDataset(group, "judgement");
     if (notehead) {
-      delete notehead.dataset.judgement;
-      notehead.removeAttribute("role");
-      notehead.removeAttribute("aria-label");
-      notehead.querySelector(".judgement-halo")?.remove();
+      removeFeedbackDataset(notehead, "judgement");
+      if (notehead.hasAttribute("role")) {
+        notehead.removeAttribute("role");
+        countFeedbackWrite();
+      }
+      if (notehead.hasAttribute("aria-label")) {
+        notehead.removeAttribute("aria-label");
+        countFeedbackWrite();
+      }
+      const halo = notehead.querySelector(".judgement-halo");
+      if (halo) {
+        halo.remove();
+        countFeedbackWrite();
+      }
     }
     touchedGroups.add(group);
   }
   function paintExpectedJudgement(result, touchedGroups) {
     const meta = noteForJudgement(result), group = meta?.group ?? meta?.note.getSVGElement?.();
     if (!group) return;
-    const judgement = result.judgement === "on_time" ? result.excellent ? "perfect" : "good" : result.excellent ? "perfect" : result.judgement;
+    const visible = visibleJudgement(result);
     const noteheads = meta?.noteheads ?? group.querySelectorAll(".vf-notehead"), notehead = meta?.notehead ?? noteheads[meta?.headIndex ?? 0] ?? noteheads[0];
-    if (noteheads.length <= 1) group.dataset.judgement = judgement;
+    if (noteheads.length <= 1) setFeedbackDataset(group, "judgement", visible.judgement);
     if (notehead) {
-      const hasOffset = judgement !== "missed" && Number.isFinite(result.error_ms);
-      notehead.dataset.judgement = judgement;
-      notehead.setAttribute("role", "img");
-      notehead.setAttribute("aria-label", `${judgement.replace("_", " ")}${hasOffset ? ` ${Number(result.error_ms) >= 0 ? "+" : ""}${Number(result.error_ms).toFixed(0)} milliseconds` : ""}`);
+      setFeedbackDataset(notehead, "judgement", visible.judgement);
+      setFeedbackAttribute(notehead, "role", "img");
+      setFeedbackAttribute(notehead, "aria-label", visible.label);
     }
-    if (["perfect", "good", "early", "late"].includes(judgement)) {
-      const bounds = meta?.headBounds;
-      const head = meta?.headText ?? notehead?.querySelector(":scope > text");
-      if (notehead && (bounds || head)) {
-        const cx = bounds ? bounds.cx : (() => {
-          const b = head.getBBox();
-          return b.x + b.width / 2;
-        })();
-        const cy = bounds ? bounds.cy : (() => {
-          const b = head.getBBox();
-          return b.y + b.height / 2;
-        })();
-        const r = bounds ? bounds.r : (() => {
-          const b = head.getBBox();
-          return Math.max(6, b.width * 0.84);
-        })();
-        const halo = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        halo.setAttribute("class", "judgement-halo");
-        halo.setAttribute("cx", String(cx));
-        halo.setAttribute("cy", String(cy));
-        halo.setAttribute("r", String(r));
-        notehead.insertBefore(halo, head);
+    const halo = notehead?.querySelector(":scope > .judgement-halo");
+    if (visible.halo && notehead) {
+      if (!halo) {
+        const bounds = meta?.headBounds;
+        const head = meta?.headText ?? notehead.querySelector(":scope > text");
+        if (bounds || head) {
+          let cx, cy, r;
+          if (bounds) {
+            cx = bounds.cx;
+            cy = bounds.cy;
+            r = bounds.r;
+          } else {
+            if (performanceProfile.enabled) feedbackGeometryFallbacks++;
+            const box = head.getBBox();
+            cx = box.x + box.width / 2;
+            cy = box.y + box.height / 2;
+            r = Math.max(6, box.width * 0.84);
+          }
+          const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          circle.setAttribute("class", "judgement-halo");
+          circle.setAttribute("cx", String(cx));
+          circle.setAttribute("cy", String(cy));
+          circle.setAttribute("r", String(r));
+          notehead.insertBefore(circle, head);
+          countFeedbackWrite();
+        }
       }
+    } else if (halo) {
+      halo.remove();
+      countFeedbackWrite();
     }
     scoreData.paintedGroups?.add(group);
     touchedGroups.add(group);
@@ -45737,6 +45839,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     if (!head) return fallback;
     const cached = scoreData.headYCache?.get(head);
     if (Number.isFinite(cached)) return cached;
+    if (performanceProfile.enabled) feedbackGeometryFallbacks++;
     const bounds = head.getBBox(), matrix = head.getCTM(), value = matrix ? matrix.b * (bounds.x + bounds.width / 2) + matrix.d * (bounds.y + bounds.height / 2) + matrix.f : fallback;
     scoreData.headYCache?.set(head, value);
     return value;
@@ -45814,14 +45917,31 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     if (!diagnostics.visualFeedback) return;
     if (judgements === scoreData.lastJudgements) return;
     const profileStart = performanceProfile.enabled ? performance.now() : 0;
+    feedbackWrites = 0;
+    feedbackGeometryFallbacks = 0;
+    feedbackReused = 0;
     scoreData.lastJudgements = judgements;
     const previous = scoreData.appliedExpectedJudgements ?? /* @__PURE__ */ new Map(), next = /* @__PURE__ */ new Map(), touchedGroups = /* @__PURE__ */ new Set();
     for (const result of judgements) if (Number.isFinite(result.expected_beat)) next.set(expectedJudgementKey(result), result);
-    for (const [key, result] of previous) if (!next.has(key) || !sameJudgement(next.get(key), result)) clearExpectedJudgement(result, touchedGroups);
-    for (const [key, result] of next) if (!previous.has(key) || !sameJudgement(previous.get(key), result)) paintExpectedJudgement(result, touchedGroups);
+    for (const [key, result] of previous) {
+      const current = next.get(key);
+      if (!current) {
+        clearExpectedJudgement(result, touchedGroups);
+        continue;
+      }
+      if (sameVisibleJudgement(current, result)) {
+        if (performanceProfile.enabled) feedbackReused++;
+        continue;
+      }
+      paintExpectedJudgement(current, touchedGroups);
+    }
+    for (const [key, result] of next) if (!previous.has(key)) paintExpectedJudgement(result, touchedGroups);
     scoreData.appliedExpectedJudgements = next;
     applyUnmatchedMarkers(judgements);
     performanceProfile.record("feedback_paint_work_ms", performance.now() - profileStart);
+    performanceProfile.record("feedback_visible_mutations", feedbackWrites);
+    performanceProfile.record("feedback_geometry_fallbacks", feedbackGeometryFallbacks);
+    performanceProfile.record("feedback_reused_judgements", feedbackReused);
   }
   function updateScore(beat, judgements, loopAware = false, leadInBeat = null) {
     const profileStart = performanceProfile.enabled ? performance.now() : 0;
@@ -45963,6 +46083,13 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
   }
   var MIDI_INPUT_ID_KEY = "rudiment-midi-input";
   var MIDI_INPUT_IDENTITY_KEY = "rudiment-midi-input-identity";
+  var initiallyConfiguredMidiInputId = (() => {
+    try {
+      return localStorage.getItem(MIDI_INPUT_ID_KEY);
+    } catch {
+      return null;
+    }
+  })();
   var selectedInput = null;
   var midiCallback = null;
   var midiBound = false;
@@ -45981,18 +46108,19 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     }
   }
   function sendMidiState(extra = {}) {
-    midiCallback?.({ kind: "state", ports: wm.enabled ? wm.inputs.map(portInfo) : [], selectedId: selectedInput?.id || null, ...extra });
+    midiCallback?.({ kind: "state", ports: wm.enabled ? wm.inputs.map(portInfo) : [], selectedId: selectedInput?.id || null, wrapperVersion: typeof wm.version === "string" ? wm.version : null, ...extra });
   }
   function bindMidiInputs() {
     if (!wm.enabled) return;
     for (const input of wm.inputs) {
       input.removeListener("midimessage");
       input.addListener("midimessage", (event) => {
+        const receiptMs = performance.now();
         const profileStart = performanceProfile.enabled ? performance.now() : 0;
         if (!selectedInput || selectedInput.id !== input.id) return;
         const raw = Array.from(event.rawData || []), status = raw[0] || 0, data1 = raw[1] || 0, data2 = raw[2] || 0, command = status & 240, channel = (status & 15) + 1;
         const type = command === 144 ? data2 === 0 ? "note_off" : "note_on" : command === 128 ? "note_off" : command === 176 ? "cc" : "other";
-        midiCallback?.({ kind: "message", type, note: data1, velocity: data2, channel, timestamp: event.timestamp, rawBytes: raw, inputId: input.id, inputName: input.name || "MIDI input" });
+        midiCallback?.({ kind: "message", type, note: data1, velocity: data2, channel, timestamp: event.timestamp, receiptMs, rawBytes: raw, inputId: input.id, inputName: input.name || "MIDI input" });
         performanceProfile.record("midi_callback_ms", performance.now() - profileStart);
       });
     }
@@ -46149,6 +46277,9 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     setHighwayMode,
     savedNotationTheme,
     saveNotationTheme,
+    savedOnboardingSkip,
+    saveOnboardingSkip,
+    configuredMidiInputId: () => initiallyConfiguredMidiInputId,
     ensureAudio: () => audio.ensure(),
     audioState: () => audio.state,
     audioDiagnostics: () => ({ state: audio.state, contextState: audio.raw?.state ?? "uninitialised", activeRun: Boolean(audio.activeRun), currentBeat: audio.activeRun ? Math.min(audio.activeRun.totalBeats, transportBeat(audio.activeRun)) : audio.lastBeat, referenceNoteCount: audio.activeRun?.referenceNoteCount ?? 0, runMetronome: audio.activeRun?.metronome ?? false, runTimbre: audio.activeRun?.timbre ?? null, activeVoices: audio.voices.size, scheduledVoices: audio.scheduledVoices.size, openHatVoices: audio.openHatVoices.size, snareGain: audio.snareGain?.gain.value ?? 0, clickGain: audio.clickGain?.gain.value ?? 0, sampleLayers: audio.buffers.filter(Boolean).length, drumSampleCount: Object.values(audio.drumBuffers).filter(Boolean).length, drumSampleErrors: { ...audio.drumSampleErrors }, drumStarts: { ...audio.drumStarts }, metronomeSampleCount: Object.values(audio.metronomeBuffers).filter(Boolean).length, metronomeSampleNames: Object.keys(audio.metronomeBuffers), metronomeSampleErrors: { ...audio.metronomeSampleErrors }, sampleErrors: [...audio.sampleErrors], snareStarts: audio.snareStarts, lastSnareError: audio.lastSnareError, lastMetronomeError: audio.lastMetronomeError, transportBpm: getTransport().bpm.value, transportTicks: getTransport().ticks, layerPeaks: [...audio.layerPeaks], layerGains: [...audio.layerGains], velocityGains: Array.from({ length: 127 }, (_, index) => velocityGain(index + 1)), velocityLayers: Array.from({ length: 127 }, (_, index) => velocityLayers(index + 1)) }),
@@ -46213,6 +46344,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
       await clear("profiles");
       localStorage.removeItem(MIDI_INPUT_ID_KEY);
       localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);
+      localStorage.removeItem("rudiment-onboarding-skipped");
     },
     saveImport: (hash, name, bytes, metadata) => put("imports", { hash, name, bytes: Array.from(bytes), metadata, schemaVersion: 1 }),
     loadImports: () => all("imports"),
