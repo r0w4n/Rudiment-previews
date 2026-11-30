@@ -43845,7 +43845,7 @@ var RudimentBridge = (() => {
   var SYSTEM_MARK_BASELINE_CLEARANCE = 24;
   var bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
   var publicAsset = (path) => new URL(path, bridgeUrl).toString();
-  var BRIDGE_BUILD = "20261129-1";
+  var BRIDGE_BUILD = "20261130-1";
   var diagnosticsParams = new URLSearchParams(location.search);
   var diagnosticsDefault = {
     referenceOverlay: diagnosticsParams.get("playhead-debug") === "1",
@@ -43855,6 +43855,9 @@ var RudimentBridge = (() => {
     metronomePulses: true,
     stateTick: true,
     autoScroll: true,
+    // Disables the highway view entirely (renderer disposed, no updates) to
+    // isolate its rendering overhead from the notation baseline.
+    highwayDisabled: diagnosticsParams.get("highway-disable") === "1",
     perfCounters: globalThis.__RUDIMENT_PERF__ === true
   };
   var diagnostics = { ...diagnosticsDefault };
@@ -43974,9 +43977,14 @@ var RudimentBridge = (() => {
   var drumSampleFiles = {
     kick: "audio/kick.wav",
     closed_hat: "audio/closed-hat.wav",
-    open_hat: "audio/open-hat.wav"
+    open_hat: "audio/open-hat.wav",
+    tom1: "audio/tom1.wav",
+    tom2: "audio/tom2.wav",
+    tom3: "audio/tom3.wav",
+    crash: "audio/crash.wav",
+    ride: "audio/ride.wav"
   };
-  var unsupportedDrumSamples = ["tom1", "tom2", "tom3", "crash", "ride"];
+  var unsupportedDrumSamples = [];
   var metronomeSampleName = (path) => path.slice("audio/".length, -".wav".length);
   var PERFORMANCE_SAMPLE_CAP = 4096;
   var performanceProfile = {
@@ -44023,7 +44031,7 @@ var RudimentBridge = (() => {
   }
   function mountHighway() {
     const viewport = document.getElementById("highway-timeline"), message = document.getElementById("highway-error");
-    if (!viewport || highwayHandle) return;
+    if (!viewport || highwayHandle || diagnostics.highwayDisabled) return;
     if (message) {
       message.textContent = "";
       message.classList.add("hidden");
@@ -45717,6 +45725,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
       if (performanceProfile.enabled && scoreData.playhead) scoreData.lastPlayheadRow = -1;
     }
     if (name === "referenceOverlay" || name === "perfCounters") playheadHud.syncVisibility();
+    if (name === "highwayDisabled") setHighwayMode(!diagnostics.highwayDisabled && savedHighwayMode());
     return true;
   }
   function resetDiagnostics() {
