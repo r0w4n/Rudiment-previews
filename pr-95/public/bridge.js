@@ -43845,7 +43845,7 @@ var RudimentBridge = (() => {
   var SYSTEM_MARK_BASELINE_CLEARANCE = 24;
   var bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
   var publicAsset = (path) => new URL(path, bridgeUrl).toString();
-  var BRIDGE_BUILD = "20261129-1";
+  var BRIDGE_BUILD = "20261130-1";
   var diagnosticsParams = new URLSearchParams(location.search);
   var diagnosticsDefault = {
     referenceOverlay: diagnosticsParams.get("playhead-debug") === "1",
@@ -43855,6 +43855,9 @@ var RudimentBridge = (() => {
     metronomePulses: true,
     stateTick: true,
     autoScroll: true,
+    // Disables the highway view entirely (renderer disposed, no updates) to
+    // isolate its rendering overhead from the notation baseline.
+    highwayDisabled: diagnosticsParams.get("highway-disable") === "1",
     perfCounters: globalThis.__RUDIMENT_PERF__ === true
   };
   var diagnostics = { ...diagnosticsDefault };
@@ -43974,8 +43977,14 @@ var RudimentBridge = (() => {
   var drumSampleFiles = {
     kick: "audio/kick.wav",
     closed_hat: "audio/closed-hat.wav",
-    open_hat: "audio/open-hat.wav"
+    open_hat: "audio/open-hat.wav",
+    tom1: "audio/tom1.wav",
+    tom2: "audio/tom2.wav",
+    tom3: "audio/tom3.wav",
+    crash: "audio/crash.wav",
+    ride: "audio/ride.wav"
   };
+  var unsupportedDrumSamples = [];
   var metronomeSampleName = (path) => path.slice("audio/".length, -".wav".length);
   var PERFORMANCE_SAMPLE_CAP = 4096;
   var FRAME_DISPATCH_TOLERANCE_MS = 10;
@@ -44023,7 +44032,7 @@ var RudimentBridge = (() => {
   }
   function mountHighway() {
     const viewport = document.getElementById("highway-timeline"), message = document.getElementById("highway-error");
-    if (!viewport || highwayHandle) return;
+    if (!viewport || highwayHandle || diagnostics.highwayDisabled) return;
     if (message) {
       message.textContent = "";
       message.classList.add("hidden");
@@ -45039,17 +45048,17 @@ var RudimentBridge = (() => {
       38: "c/5",
       39: "a/5/x",
       40: "c/5",
-      41: "g/4",
+      41: "a/4",
       42: "g/5/x",
       43: "a/4",
       44: "g/5/x",
-      45: "b/4",
+      45: "d/5",
       46: "g/5/x",
       47: "d/5",
       48: "e/5",
       49: "a/5/x",
-      50: "f/5",
-      51: "d/5/x",
+      50: "e/5",
+      51: "f/5/x",
       52: "a/5/x",
       53: "f/5/D2",
       54: "g/5/x",
@@ -45057,7 +45066,7 @@ var RudimentBridge = (() => {
       56: "c/5",
       57: "a/5/x",
       58: "c/5/x",
-      59: "d/5/x",
+      59: "f/5/x",
       60: "d/5",
       61: "b/4",
       62: "c/5/x",
@@ -45082,7 +45091,7 @@ var RudimentBridge = (() => {
       81: "a/5/x"
     };
     if (Number.isInteger(note) && byNote[note]) return byNote[note];
-    return { kick: "f/4", snare: "c/5", closed_hat: "g/5/x", open_hat: "g/5/x", pedal_hat: "g/5/x", ride: "d/5/x", crash: "a/5/x", tom: "c/5", other_percussion: "c/5/x" }[hit.instrument] ?? "c/5";
+    return { kick: "f/4", snare: "c/5", closed_hat: "g/5/x", open_hat: "g/5/x", pedal_hat: "g/5/x", ride: "f/5/x", crash: "a/5/x", tom: "d/5", tom1: "e/5", tom2: "d/5", tom3: "a/4", other_percussion: "c/5/x", unknown: "c/5/x" }[hit.instrument] ?? "c/5/x";
   }
   function instrumentForHit(hit) {
     if (!hit.instrument) throw new Error("Notation requires a classified instrument");
@@ -45717,6 +45726,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
       if (performanceProfile.enabled && scoreData.playhead) scoreData.lastPlayheadRow = -1;
     }
     if (name === "referenceOverlay" || name === "perfCounters") playheadHud.syncVisibility();
+    if (name === "highwayDisabled") setHighwayMode(!diagnostics.highwayDisabled && savedHighwayMode());
     return true;
   }
   function resetDiagnostics() {
@@ -46324,7 +46334,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     configuredMidiInputId: () => initiallyConfiguredMidiInputId,
     ensureAudio: () => audio.ensure(),
     audioState: () => audio.state,
-    audioDiagnostics: () => ({ state: audio.state, contextState: audio.raw?.state ?? "uninitialised", activeRun: Boolean(audio.activeRun), currentBeat: audio.activeRun ? Math.min(audio.activeRun.totalBeats, transportBeat(audio.activeRun)) : audio.lastBeat, referenceNoteCount: audio.activeRun?.referenceNoteCount ?? 0, runMetronome: audio.activeRun?.metronome ?? false, runTimbre: audio.activeRun?.timbre ?? null, activeVoices: audio.voices.size, scheduledVoices: audio.scheduledVoices.size, openHatVoices: audio.openHatVoices.size, snareGain: audio.snareGain?.gain.value ?? 0, clickGain: audio.clickGain?.gain.value ?? 0, sampleLayers: audio.buffers.filter(Boolean).length, drumSampleCount: Object.values(audio.drumBuffers).filter(Boolean).length, drumSampleErrors: { ...audio.drumSampleErrors }, drumStarts: { ...audio.drumStarts }, metronomeSampleCount: Object.values(audio.metronomeBuffers).filter(Boolean).length, metronomeSampleNames: Object.keys(audio.metronomeBuffers), metronomeSampleErrors: { ...audio.metronomeSampleErrors }, sampleErrors: [...audio.sampleErrors], snareStarts: audio.snareStarts, lastSnareError: audio.lastSnareError, lastMetronomeError: audio.lastMetronomeError, transportBpm: getTransport().bpm.value, transportTicks: getTransport().ticks, layerPeaks: [...audio.layerPeaks], layerGains: [...audio.layerGains], velocityGains: Array.from({ length: 127 }, (_, index) => velocityGain(index + 1)), velocityLayers: Array.from({ length: 127 }, (_, index) => velocityLayers(index + 1)) }),
+    audioDiagnostics: () => ({ state: audio.state, contextState: audio.raw?.state ?? "uninitialised", activeRun: Boolean(audio.activeRun), currentBeat: audio.activeRun ? Math.min(audio.activeRun.totalBeats, transportBeat(audio.activeRun)) : audio.lastBeat, referenceNoteCount: audio.activeRun?.referenceNoteCount ?? 0, runMetronome: audio.activeRun?.metronome ?? false, runTimbre: audio.activeRun?.timbre ?? null, activeVoices: audio.voices.size, scheduledVoices: audio.scheduledVoices.size, openHatVoices: audio.openHatVoices.size, snareGain: audio.snareGain?.gain.value ?? 0, clickGain: audio.clickGain?.gain.value ?? 0, sampleLayers: audio.buffers.filter(Boolean).length, drumSampleCount: Object.values(audio.drumBuffers).filter(Boolean).length, drumSampleErrors: { ...audio.drumSampleErrors }, drumStarts: { ...audio.drumStarts }, missingDrumSamples: [...unsupportedDrumSamples], metronomeSampleCount: Object.values(audio.metronomeBuffers).filter(Boolean).length, metronomeSampleNames: Object.keys(audio.metronomeBuffers), metronomeSampleErrors: { ...audio.metronomeSampleErrors }, sampleErrors: [...audio.sampleErrors], snareStarts: audio.snareStarts, lastSnareError: audio.lastSnareError, lastMetronomeError: audio.lastMetronomeError, transportBpm: getTransport().bpm.value, transportTicks: getTransport().ticks, layerPeaks: [...audio.layerPeaks], layerGains: [...audio.layerGains], velocityGains: Array.from({ length: 127 }, (_, index) => velocityGain(index + 1)), velocityLayers: Array.from({ length: 127 }, (_, index) => velocityLayers(index + 1)) }),
     identifyMetronomeBuffer: (buffer) => Object.entries(audio.metronomeBuffers).find(([, sample]) => sample === buffer)?.[0] ?? null,
     playSnare: (velocity) => audio.monitorSnare(velocity),
     playDrum: (instrument, articulation, velocity) => audio.monitorDrum(instrument, articulation, velocity),

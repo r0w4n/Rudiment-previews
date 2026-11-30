@@ -7,7 +7,7 @@
     <meta name="description" content="Notation-led rudiment practice for electronic drums" />
     <title>Rudiment — deliberate drum practice</title>
     <link rel="icon" href="public/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="./styles-102b6e5ffce2bb29.css" integrity="sha384-w1sj9Go/Y++G07OTP+FobWiz9MBM5KFmMt0Vmbh7X+N07UHtTRsjmpRuO01c0b1C"/>
+    <link rel="stylesheet" href="./styles-bd5efd6aacdcedbe.css" integrity="sha384-eXbjlVBAX0y2xZHh6Jqjxs1HVJGJ+duduNDJuGugQa10/cH8KNrF+GJClDIMwUxq"/>
     
     <script>
       // Diagnostic-only redirect: hand the page over to the standalone
@@ -15,12 +15,12 @@
       if (new URLSearchParams(location.search).get('animation-demo') === '1')
         location.replace('./public/animation-demo.html' + location.search);
     </script>
-    <script src="public/bridge.js?v=20261129-1"></script>
-  <link rel="modulepreload" href="./rudiment-web-d0ecb2a750031889.js" crossorigin="anonymous" integrity="sha384-z0oZx8vkcTn9uHjKtHQoVRAOJ8W6FQ/Wa15Mq4Uk45ibvREuSxY9et3npZ5SvlDp"><link rel="preload" href="./rudiment-web-3664181c80ceb49f_bg.wasm" crossorigin="anonymous" integrity="sha384-laLPKX2FBUfT2zUZZQ8UFS7fGmztBDce6yNQMt+JDIgSpFp/CSspouQmLmKIqXGu" as="fetch" type="application/wasm"></head>
+    <script src="public/bridge.js?v=20261130-1"></script>
+  <link rel="modulepreload" href="./rudiment-web-b88ecaa2e9fffd3b.js" crossorigin="anonymous" integrity="sha384-BLSRPYa6TB94CXbOhHifKL4BsGiAtAcCg3lEx2PswOr1DI3uoOgPl281iTAl44J4"><link rel="preload" href="./rudiment-web-79da5f39b3013c6a_bg.wasm" crossorigin="anonymous" integrity="sha384-q9jS/XzuKLMF7Wi3DZd7GpGDGhh4SAWRK5AHp1F79Hq8IMXU7kN1giHGchoQPTKn" as="fetch" type="application/wasm"></head>
   <body>
 <script type="module">
-import init, * as bindings from './rudiment-web-d0ecb2a750031889.js';
-const wasm = await init({ module_or_path: './rudiment-web-3664181c80ceb49f_bg.wasm' });
+import init, * as bindings from './rudiment-web-b88ecaa2e9fffd3b.js';
+const wasm = await init({ module_or_path: './rudiment-web-79da5f39b3013c6a_bg.wasm' });
 
 
 window.wasmBindings = bindings;
