@@ -43978,6 +43978,7 @@ var RudimentBridge = (() => {
   };
   var metronomeSampleName = (path) => path.slice("audio/".length, -".wav".length);
   var PERFORMANCE_SAMPLE_CAP = 4096;
+  var FRAME_DISPATCH_TOLERANCE_MS = 10;
   var performanceProfile = {
     enabled: globalThis.__RUDIMENT_PERF__ === true,
     samples: /* @__PURE__ */ new Map(),
@@ -44893,7 +44894,7 @@ var RudimentBridge = (() => {
         if (generation !== this.generation) return;
         const now2 = performance.now();
         const elapsedBeats = elapsedTransportBeats(this.activeRun, now2);
-        const projectedMs = Number.isFinite(frameTimestamp) ? frameTimestamp : now2;
+        const projectedMs = Number.isFinite(frameTimestamp) && now2 - frameTimestamp <= FRAME_DISPATCH_TOLERANCE_MS ? frameTimestamp : now2;
         const projectedBeats = elapsedTransportBeats(this.activeRun, projectedMs);
         const frameInterval = now2 - lastAnimationFrame;
         performanceProfile.record("animation_frame_interval_ms", frameInterval);
