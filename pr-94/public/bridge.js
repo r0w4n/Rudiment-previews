@@ -45039,17 +45039,17 @@ var RudimentBridge = (() => {
       38: "c/5",
       39: "a/5/x",
       40: "c/5",
-      41: "g/4",
+      41: "a/4",
       42: "g/5/x",
       43: "a/4",
       44: "g/5/x",
-      45: "b/4",
+      45: "d/5",
       46: "g/5/x",
       47: "d/5",
       48: "e/5",
       49: "a/5/x",
-      50: "f/5",
-      51: "d/5/x",
+      50: "e/5",
+      51: "f/5/x",
       52: "a/5/x",
       53: "f/5/D2",
       54: "g/5/x",
@@ -45057,7 +45057,7 @@ var RudimentBridge = (() => {
       56: "c/5",
       57: "a/5/x",
       58: "c/5/x",
-      59: "d/5/x",
+      59: "f/5/x",
       60: "d/5",
       61: "b/4",
       62: "c/5/x",
@@ -45082,7 +45082,7 @@ var RudimentBridge = (() => {
       81: "a/5/x"
     };
     if (Number.isInteger(note) && byNote[note]) return byNote[note];
-    return { kick: "f/4", snare: "c/5", closed_hat: "g/5/x", open_hat: "g/5/x", pedal_hat: "g/5/x", ride: "d/5/x", crash: "a/5/x", tom: "b/4", tom1: "e/5", tom2: "b/4", tom3: "g/4", other_percussion: "c/5/x", unknown: "c/5/x" }[hit.instrument] ?? "c/5/x";
+    return { kick: "f/4", snare: "c/5", closed_hat: "g/5/x", open_hat: "g/5/x", pedal_hat: "g/5/x", ride: "f/5/x", crash: "a/5/x", tom: "d/5", tom1: "e/5", tom2: "d/5", tom3: "a/4", other_percussion: "c/5/x", unknown: "c/5/x" }[hit.instrument] ?? "c/5/x";
   }
   function instrumentForHit(hit) {
     if (!hit.instrument) throw new Error("Notation requires a classified instrument");
