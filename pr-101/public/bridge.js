@@ -43993,6 +43993,7 @@ var RudimentBridge = (() => {
   var metronomeSampleName = (path) => path.slice("audio/".length, -".wav".length);
   var PERFORMANCE_SAMPLE_CAP = 4096;
   var FRAME_DISPATCH_TOLERANCE_MS = 10;
+  var PRESENTED_JITTER_BEATS = 0.05;
   var performanceProfile = {
     enabled: globalThis.__RUDIMENT_PERF__ === true,
     samples: /* @__PURE__ */ new Map(),
@@ -44899,6 +44900,7 @@ var RudimentBridge = (() => {
       transport.start(transportStart);
       const initialBeat = offset - countBeats;
       this.lastBeat = initialBeat;
+      this.activeRun.presentedBeat = initialBeat;
       updateScore(scoreBeatForDisplay(Math.min(initialBeat, options.totalBeats - 1e-6), offset, options));
       onFrame(initialBeat, performance.now(), runPerformance);
       if (presentation.isActive()) presentation.position(initialBeat, transport.bpm.value);
@@ -44918,7 +44920,10 @@ var RudimentBridge = (() => {
           playheadHud.render(now2);
         }
         const beat = offset + elapsedBeats - countBeats;
-        const projectedBeat = offset + projectedBeats - countBeats;
+        let projectedBeat = offset + projectedBeats - countBeats;
+        const run = this.activeRun;
+        if (run && Number.isFinite(run.presentedBeat) && projectedBeat < run.presentedBeat && run.presentedBeat - projectedBeat <= PRESENTED_JITTER_BEATS) projectedBeat = run.presentedBeat;
+        if (run) run.presentedBeat = Math.min(projectedBeat, options.totalBeats - 1e-6);
         const musicalBeat = Math.min(projectedBeat, options.totalBeats - 1e-6);
         this.lastBeat = Math.min(beat, options.totalBeats);
         const scoreBeat = scoreBeatForDisplay(musicalBeat, offset, options);
