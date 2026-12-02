@@ -44121,6 +44121,23 @@ var RudimentBridge = (() => {
     } catch {
     }
   }
+  function savedLibraryFilters() {
+    try {
+      return JSON.parse(localStorage.getItem("rudiment-library-filters") || "null");
+    } catch {
+      return null;
+    }
+  }
+  function saveLibraryFilters(value) {
+    try {
+      if (value == null) {
+        localStorage.removeItem("rudiment-library-filters");
+      } else {
+        localStorage.setItem("rudiment-library-filters", JSON.stringify(value));
+      }
+    } catch {
+    }
+  }
   function tempoAtBeat(beat, map, initialBpm) {
     let bpm = initialBpm;
     for (const change of map) {
@@ -46362,6 +46379,8 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     saveNotationTheme,
     savedOnboardingSkip,
     saveOnboardingSkip,
+    savedLibraryFilters,
+    saveLibraryFilters,
     configuredMidiInputId: () => initiallyConfiguredMidiInputId,
     ensureAudio: () => audio.ensure(),
     audioState: () => audio.state,
