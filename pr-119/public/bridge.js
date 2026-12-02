@@ -45411,9 +45411,6 @@ var RudimentBridge = (() => {
             break;
           }
         }
-        if (group.dataset.accent === "true") for (const text of group.querySelectorAll(".vf-annotation > text")) {
-          if (text.closest(".vf-stavenote") === group) text.classList.add("score-sticking-accent");
-        }
         group.dataset.midiNotes = eventHits.map((candidate) => candidate.note ?? 38).join(",");
         group.dataset.instruments = [...new Set(eventHits.map(instrumentForHit))].join(",");
         group.dataset.articulations = [...new Set(eventHits.map(articulationForHit))].join(",");
@@ -45436,6 +45433,10 @@ var RudimentBridge = (() => {
           group.appendChild(open);
         }
       }
+    }
+    if (svg) for (const text of svg.querySelectorAll(".vf-annotation > text")) {
+      const hand = text.textContent;
+      text.classList.add(hand === "R" ? "score-sticking-r" : hand === "L" ? "score-sticking-l" : "score-sticking");
     }
     for (const meta of notesMeta) {
       const group = meta.note.getSVGElement?.();
