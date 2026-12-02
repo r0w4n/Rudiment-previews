@@ -45252,12 +45252,16 @@ var RudimentBridge = (() => {
             }
           }
           const keys = [...new Set(group.hits.map(pitchForHit))];
+          const handByHead = /* @__PURE__ */ new Map();
+          for (const hit of group.hits) {
+            if (hit.hand !== "R" && hit.hand !== "L") continue;
+            handByHead.set(hit.hand, keys.indexOf(pitchForHit(hit)));
+          }
           const requestedDuration = Math.min(...group.hits.map((hit) => hit.notation_duration_beats || 0.25));
           const value = Math.min(requestedDuration, next - group.position, end - group.position);
           const note = noteWithDuration(keys, value);
           eventHitsByNote.set(note, group.hits);
-          const hands = [...new Set(group.hits.map((hit) => hit.hand).filter((hand) => hand === "R" || hand === "L"))];
-          if (hands.length === 1) note.addModifier(new Annotation(handText(hands[0])).setVerticalJustification(STICKING_PLACEMENT).setFont("Inter", 11, "700"), 0);
+          for (const [hand, headIndex] of handByHead) note.addModifier(new Annotation(handText(hand)).setVerticalJustification(STICKING_PLACEMENT).setFont("Inter", 11, "700"), Math.max(0, headIndex));
           if (group.hits.some((hit) => hit.accent)) {
             note.rudimentAccent = new Articulation("a>").setPosition(3);
             note.addModifier(note.rudimentAccent, 0);
