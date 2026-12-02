@@ -235,6 +235,9 @@ function __wbg_get_imports() {
         __wbg_bindScoreSelection_827a1e4b3dbaa41f: function(arg0) {
             rudiment.bindScoreSelection(arg0);
         },
+        __wbg_blur_c2856e0bcfec2cc0: function() { return handleError(function (arg0) {
+            arg0.blur();
+        }, arguments); },
         __wbg_body_5f971cbc6950ca4f: function(arg0) {
             const ret = arg0.body;
             return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
@@ -262,16 +265,16 @@ function __wbg_get_imports() {
             const ret = arg0.byteOffset;
             return ret;
         },
-        __wbg_call_275b78b3b6520b92: function() { return handleError(function (arg0, arg1, arg2, arg3, arg4) {
-            const ret = arg0.call(arg1, arg2, arg3, arg4);
-            return ret;
-        }, arguments); },
         __wbg_call_40b008ba32f73991: function() { return handleError(function (arg0, arg1) {
             const ret = arg0.call(arg1);
             return ret;
         }, arguments); },
         __wbg_call_a410eb4b59ed5965: function() { return handleError(function (arg0, arg1, arg2) {
             const ret = arg0.call(arg1, arg2);
+            return ret;
+        }, arguments); },
+        __wbg_call_ef0a4c94f5b4f71c: function() { return handleError(function (arg0, arg1, arg2, arg3, arg4, arg5, arg6) {
+            const ret = arg0.call(arg1, arg2, arg3, arg4, arg5, arg6);
             return ret;
         }, arguments); },
         __wbg_cancelBubble_1164dd588f0c3481: function(arg0) {
@@ -495,6 +498,16 @@ function __wbg_get_imports() {
             const ret = result;
             return ret;
         },
+        __wbg_instanceof_HtmlInputElement_28751c98d77a5a65: function(arg0) {
+            let result;
+            try {
+                result = arg0 instanceof HTMLInputElement;
+            } catch (_) {
+                result = false;
+            }
+            const ret = result;
+            return ret;
+        },
         __wbg_instanceof_ShadowRoot_cd78159e03fed884: function(arg0) {
             let result;
             try {
@@ -552,8 +565,8 @@ function __wbg_get_imports() {
             const ret = arg0.length;
             return ret;
         },
-        __wbg_loadBundledFromLibrary_147b442d29b073b2: function(arg0, arg1, arg2, arg3) {
-            rudiment.loadBundledFromLibrary(getStringFromWasm0(arg0, arg1), getStringFromWasm0(arg2, arg3));
+        __wbg_loadBundledFromLibrary_4c3d74d5752b116d: function(arg0, arg1, arg2, arg3, arg4, arg5) {
+            rudiment.loadBundledFromLibrary(getStringFromWasm0(arg0, arg1), getStringFromWasm0(arg2, arg3), getStringFromWasm0(arg4, arg5));
         },
         __wbg_loadFavourites_1ca9f3404f14672a: function() {
             const ret = rudiment.loadFavourites();
@@ -949,67 +962,67 @@ function __wbg_get_imports() {
             return (__wbindgen_enum_VisibilityState.indexOf(ret) + 1 || 3) - 1;
         },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1571, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1530, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___wasm_bindgen_95d8fe446ff3f0f1___JsValue______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1594, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1553, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___wasm_bindgen_95d8fe446ff3f0f1___JsValue______true__1_);
             return ret;
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1677, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1636, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___wasm_bindgen_95d8fe446ff3f0f1___JsValue__core_37ee0ce0c4cd57d5___result__Result_____wasm_bindgen_95d8fe446ff3f0f1___JsError___true_);
             return ret;
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [F64, F64, F64], shim_idx: 546, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [F64, F64, F64], shim_idx: 848, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___f64__f64__f64______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000005: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 1576, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 1535, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___web_sys_279f5e0737b3d40b___features__gen_CloseEvent__CloseEvent______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000006: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 1594, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 1553, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___wasm_bindgen_95d8fe446ff3f0f1___JsValue______true__1__16);
             return ret;
         },
         __wbindgen_generic_0000000000000007: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("KeyboardEvent")], shim_idx: 544, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("KeyboardEvent")], shim_idx: 846, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___web_sys_279f5e0737b3d40b___features__gen_KeyboardEvent__KeyboardEvent______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000008: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Uint8Array"), String, String, Externref], shim_idx: 542, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___js_sys_7c0e81ee1bcde2e5___Uint8Array__alloc_42d2b33bd937efdb___string__String__alloc_42d2b33bd937efdb___string__String__wasm_bindgen_95d8fe446ff3f0f1___JsValue______true_);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Uint8Array"), String, String, Externref, String], shim_idx: 482, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___js_sys_7c0e81ee1bcde2e5___Uint8Array__alloc_42d2b33bd937efdb___string__String__alloc_42d2b33bd937efdb___string__String__wasm_bindgen_95d8fe446ff3f0f1___JsValue__alloc_42d2b33bd937efdb___string__String______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000009: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [U32, Boolean], shim_idx: 548, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [U32, Boolean], shim_idx: 850, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___u32__bool______true_);
             return ret;
         },
         __wbindgen_generic_000000000000000a: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 1578, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 1537, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke_______true_);
             return ret;
         },
         __wbindgen_generic_000000000000000b: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 1592, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 1551, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
             const ret = makeClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke_______true__1_);
             return ret;
         },
         __wbindgen_generic_000000000000000c: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 1596, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 1555, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke_______true__2_);
             return ret;
         },
         __wbindgen_generic_000000000000000d: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 550, ret: Externref, inner_ret: Some(Externref) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 852, ret: Externref, inner_ret: Some(Externref) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___wasm_bindgen_95d8fe446ff3f0f1___JsValue__true_);
             return ret;
         },
@@ -1096,19 +1109,22 @@ function wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___js_sys_7
     wasm.wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___js_sys_7c0e81ee1bcde2e5___Function_fn_wasm_bindgen_95d8fe446ff3f0f1___JsValue_____wasm_bindgen_95d8fe446ff3f0f1___sys__Undefined___js_sys_7c0e81ee1bcde2e5___Function_fn_wasm_bindgen_95d8fe446ff3f0f1___JsValue_____wasm_bindgen_95d8fe446ff3f0f1___sys__Undefined_______true_(arg0, arg1, arg2, arg3);
 }
 
-function wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___js_sys_7c0e81ee1bcde2e5___Uint8Array__alloc_42d2b33bd937efdb___string__String__alloc_42d2b33bd937efdb___string__String__wasm_bindgen_95d8fe446ff3f0f1___JsValue______true_(arg0, arg1, arg2, arg3, arg4, arg5) {
-    let ptr0, len0, ptr1, len1;
+function wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___js_sys_7c0e81ee1bcde2e5___Uint8Array__alloc_42d2b33bd937efdb___string__String__alloc_42d2b33bd937efdb___string__String__wasm_bindgen_95d8fe446ff3f0f1___JsValue__alloc_42d2b33bd937efdb___string__String______true_(arg0, arg1, arg2, arg3, arg4, arg5, arg6) {
+    let ptr0, len0, ptr1, len1, ptr2, len2;
     try {
         ptr0 = passStringToWasm0(arg3, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         len0 = WASM_VECTOR_LEN;
         ptr1 = passStringToWasm0(arg4, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         len1 = WASM_VECTOR_LEN;
+        ptr2 = passStringToWasm0(arg6, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len2 = WASM_VECTOR_LEN;
     } catch (e) {
+        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
         if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
         if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
         throw e;
     }
-    wasm.wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___js_sys_7c0e81ee1bcde2e5___Uint8Array__alloc_42d2b33bd937efdb___string__String__alloc_42d2b33bd937efdb___string__String__wasm_bindgen_95d8fe446ff3f0f1___JsValue______true_(arg0, arg1, arg2, ptr0, len0, ptr1, len1, arg5);
+    wasm.wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___js_sys_7c0e81ee1bcde2e5___Uint8Array__alloc_42d2b33bd937efdb___string__String__alloc_42d2b33bd937efdb___string__String__wasm_bindgen_95d8fe446ff3f0f1___JsValue__alloc_42d2b33bd937efdb___string__String______true_(arg0, arg1, arg2, ptr0, len0, ptr1, len1, arg5, ptr2, len2);
 }
 
 function wasm_bindgen_95d8fe446ff3f0f1___convert__closures_____invoke___u32__bool______true_(arg0, arg1, arg2, arg3) {

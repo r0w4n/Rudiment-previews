@@ -43883,7 +43883,7 @@ var RudimentBridge = (() => {
       if (generation !== midiLoadGeneration) return;
       if (!item) throw new Error("This MIDI file is no longer in the local library.");
       if (!midiFileCallback) throw new Error("MIDI import is not ready yet.");
-      midiFileCallback(new Uint8Array(item.bytes), item.name, "");
+      midiFileCallback(new Uint8Array(item.bytes), item.name, "", void 0, "");
     } catch (error) {
       if (generation === midiLoadGeneration) throw error;
     }
@@ -44525,16 +44525,6 @@ var RudimentBridge = (() => {
     const bars = options.displayBars, barIndex = Math.floor(position / options.meter);
     return Array.isArray(bars) && bars.length ? Number(bars[Math.min(barIndex, bars.length - 1)]) * options.meter + position - barIndex * options.meter : rangeStart + position;
   }
-  function nextDownbeatScoreBeat(musicalBeat, options) {
-    const meter = options.meter, rangeStart = Number(options.displayRangeStart) || 0;
-    const rangeBeats = Math.max(1e-3, Number(options.displayRangeBeats) || options.exerciseBeats);
-    const rel = musicalBeat - rangeStart;
-    if (!(rel >= 0)) return null;
-    const pass = Math.floor(rel / rangeBeats), within = rel - pass * rangeBeats;
-    const barIndex = Math.floor(within / meter);
-    const nextDownbeat = (barIndex + 1) * meter < rangeBeats - 1e-6 ? rangeStart + pass * rangeBeats + (barIndex + 1) * meter : rangeStart + (pass + 1) * rangeBeats;
-    return nextDownbeat < options.totalBeats - 1e-6 ? scoreBeatForDisplay(nextDownbeat, options.offsetBeat || 0, options) : null;
-  }
   var audio = {
     raw: null,
     snareGain: null,
@@ -44965,7 +44955,6 @@ var RudimentBridge = (() => {
         const musicalBeat = Math.min(projectedBeat, options.totalBeats - 1e-6);
         this.lastBeat = Math.min(beat, options.totalBeats);
         const scoreBeat = scoreBeatForDisplay(musicalBeat, offset, options);
-        const leadInBeat = scoreBeat >= 0 ? nextDownbeatScoreBeat(musicalBeat, options) : null;
         const bars = options.displayBars;
         if (scoreBeat >= 0 && Array.isArray(bars) && bars.length) {
           const displayBar = Math.floor(scoreBeat / options.meter), previous = this.activeRun?.lastDisplayBar;
@@ -44976,7 +44965,7 @@ var RudimentBridge = (() => {
           const callbackSampleBeat = scoreBeatForDisplay(Math.min(beat, options.totalBeats - 1e-6), offset, options);
           playheadDebug.observe({ projectionMs: projectedMs, now: now2, source: audio.lastOutputSource, residualMs: audio.lastOutputResidualMs, callbackX: positionAtBeat(callbackSampleBeat).x });
         }
-        updateScore(scoreBeat, void 0, true, leadInBeat);
+        updateScore(scoreBeat, void 0, true);
         if (presentation.isActive()) presentation.position(musicalBeat, transport.bpm.value);
         visualMetronome.render(Math.min(beat, options.totalBeats - 1e-6), options.meter, subdivision, now2);
         if (diagnostics.stateTick && (now2 - lastStateFrame >= 32 || beat >= options.totalBeats)) {
@@ -45527,17 +45516,13 @@ var RudimentBridge = (() => {
     overlay.className = "playhead-overlay";
     overlay.setAttribute("aria-hidden", "true");
     element2.appendChild(overlay);
-    const preview = document.createElement("div");
-    preview.className = "playhead-preview";
-    preview.setAttribute("aria-hidden", "true");
-    element2.appendChild(preview);
     const noteByExpectedId = /* @__PURE__ */ new Map(), noteByBeatInstrument = /* @__PURE__ */ new Map(), notesByRow = Array.from({ length: lineCount }, () => []);
     for (const meta of notesMeta) {
       if (meta.hit?.id) noteByExpectedId.set(meta.hit.id, meta);
       noteByBeatInstrument.set(`${Number(meta.beat).toFixed(6)}|${instrumentForHit(meta.hit)}`, meta);
       notesByRow[meta.row]?.push(meta);
     }
-    scoreData = { notes: notesMeta, notesByRow, noteByExpectedId, noteByBeatInstrument, headYCache: /* @__PURE__ */ new WeakMap(), appliedExpectedJudgements: /* @__PURE__ */ new Map(), appliedUnmatchedMarkers: /* @__PURE__ */ new Map(), markerLayer: markers, paintedGroups: /* @__PURE__ */ new Set(), svg, playhead: line, playheadOverlay: overlay, playheadPreview: preview, totalBeats: barCount * metersPerBar, meter: metersPerBar, container: element2, bars: barLayouts, viewportWidth: width, viewportHeight, rowHeight: scoreRowHeight, maxScroll: Math.max(0, height - viewportHeight), cameraY: element2.scrollTop, preserveCameraBar: null, preserveViewportOnRewind: false, lastPlayheadRow: -1, lastPlayheadVisible: false, exercise, lastBeat: -Infinity, lastJudgements: [] };
+    scoreData = { notes: notesMeta, notesByRow, noteByExpectedId, noteByBeatInstrument, headYCache: /* @__PURE__ */ new WeakMap(), appliedExpectedJudgements: /* @__PURE__ */ new Map(), appliedUnmatchedMarkers: /* @__PURE__ */ new Map(), markerLayer: markers, paintedGroups: /* @__PURE__ */ new Set(), svg, playhead: line, playheadOverlay: overlay, totalBeats: barCount * metersPerBar, meter: metersPerBar, container: element2, bars: barLayouts, viewportWidth: width, viewportHeight, rowHeight: scoreRowHeight, maxScroll: Math.max(0, height - viewportHeight), cameraY: element2.scrollTop, preserveCameraBar: null, preserveViewportOnRewind: false, lastPlayheadRow: -1, lastPlayheadVisible: false, exercise, lastBeat: -Infinity, lastJudgements: [] };
     playheadDebug.attachContainer(element2);
     if (scoreScrollContainer !== element2) {
       scoreScrollContainer?.removeEventListener("scroll", onScoreScroll);
@@ -46044,7 +46029,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     performanceProfile.record("feedback_geometry_fallbacks", feedbackGeometryFallbacks);
     performanceProfile.record("feedback_reused_judgements", feedbackReused);
   }
-  function updateScore(beat, judgements, loopAware = false, leadInBeat = null) {
+  function updateScore(beat, judgements, loopAware = false) {
     const profileStart = performanceProfile.enabled ? performance.now() : 0;
     const hasJudgements = Array.isArray(judgements);
     const { notes, svg, container } = scoreData;
@@ -46088,21 +46073,6 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
         scoreData.lastPlayheadVisible = visible;
       } else if (mirror && playhead.classList.contains("visible") !== visible) {
         playhead.classList.toggle("visible", visible);
-      }
-      const preview = scoreData.playheadPreview;
-      if (preview) {
-        const barEndBeat = (position.bar + 1) * scoreData.meter;
-        const show = leadInBeat !== null && beat >= 0 && beat >= barEndBeat - 1 && beat < barEndBeat;
-        if (show) {
-          const target = positionAtBeat(leadInBeat), targetBar = target.bar;
-          if (preview.dataset.targetBar !== String(targetBar)) {
-            preview.dataset.targetBar = String(targetBar);
-            preview.style.top = `${target.y1}px`;
-            preview.style.height = `${Math.max(1, target.y2 - target.y1)}px`;
-            preview.style.transform = `translate3d(${target.x}px,0,0)`;
-          }
-        }
-        if (show !== preview.classList.contains("visible")) preview.classList.toggle("visible", show);
       }
     }
     if (beat >= 0) {
@@ -46287,14 +46257,14 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     if (!file) return;
     const generation = ++midiLoadGeneration;
     if (file.size > maxFileBytes) {
-      callback(new Uint8Array(), file.name, `Files larger than ${maxFileBytes / 1024 / 1024} MB are not supported.`);
+      callback(new Uint8Array(), file.name, `Files larger than ${maxFileBytes / 1024 / 1024} MB are not supported.`, void 0, "");
       return;
     }
     try {
       const bytes = await file.arrayBuffer();
-      if (generation === midiLoadGeneration) callback(new Uint8Array(bytes), file.name, "");
+      if (generation === midiLoadGeneration) callback(new Uint8Array(bytes), file.name, "", void 0, "");
     } catch (error) {
-      if (generation === midiLoadGeneration) callback(new Uint8Array(), file.name, error?.message || "Could not read file.");
+      if (generation === midiLoadGeneration) callback(new Uint8Array(), file.name, error?.message || "Could not read file.", void 0, "");
     }
   }
   function chooseMidi(callback, maxFileBytes) {
@@ -46305,20 +46275,20 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     input.onchange = () => readFile(input.files?.[0], callback, maxFileBytes);
     input.click();
   }
-  async function loadBundled(url, callback, saveToLibrary = false, displayName = "") {
+  async function loadBundled(url, callback, saveToLibrary = false, displayName = "", builtinId = "") {
     const generation = ++midiLoadGeneration;
     try {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
-      if (generation === midiLoadGeneration) callback(new Uint8Array(bytes), displayName || url.split("/").pop(), "", saveToLibrary);
+      if (generation === midiLoadGeneration) callback(new Uint8Array(bytes), displayName || url.split("/").pop(), "", saveToLibrary, builtinId || "");
     } catch (error) {
       if (generation === midiLoadGeneration) callback(new Uint8Array(), displayName || url, error?.message || "Could not load bundled exercise.");
     }
   }
-  async function loadBundledFromLibrary(url, displayName = "") {
+  async function loadBundledFromLibrary(url, displayName = "", builtinId = "") {
     if (!midiFileCallback) return;
-    return loadBundled(url, midiFileCallback, false, displayName);
+    return loadBundled(url, midiFileCallback, false, displayName, builtinId);
   }
   var dropController;
   var midiFileCallback;
@@ -46416,7 +46386,6 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     bindScoreSelection,
     scrollScoreToBeat,
     updateScore,
-    nextDownbeatScoreBeat,
     queueScoreFeedback,
     flushScoreFeedback,
     clearScoreFeedback,
