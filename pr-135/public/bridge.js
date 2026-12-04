@@ -43883,7 +43883,7 @@ var RudimentBridge = (() => {
       if (generation !== midiLoadGeneration) return;
       if (!item) throw new Error("This MIDI file is no longer in the local library.");
       if (!midiFileCallback) throw new Error("MIDI import is not ready yet.");
-      midiFileCallback(new Uint8Array(item.bytes), item.name, "");
+      midiFileCallback(new Uint8Array(item.bytes), item.name, "", void 0, "");
     } catch (error) {
       if (generation === midiLoadGeneration) throw error;
     }
@@ -43989,13 +43989,14 @@ var RudimentBridge = (() => {
     cowbell: { accent: "audio/cowbell-accent.wav", regular: "audio/cowbell-regular.wav" }
   };
   var drumLayerFiles = {
-    kick: ["audio/kick-soft.wav", "audio/kick-medium.wav", "audio/kick-hard.wav", "audio/kick-accent.wav"],
+    kick: ["audio/kick.wav"],
     closed_hat: ["audio/closed-hat-soft.wav", "audio/closed-hat-medium.wav", "audio/closed-hat-hard.wav", "audio/closed-hat-accent.wav"],
     open_hat: ["audio/open-hat-soft.wav", "audio/open-hat-medium.wav", "audio/open-hat-hard.wav", "audio/open-hat-accent.wav"],
     pedal_hat: ["audio/pedal-hat-soft.wav", "audio/pedal-hat-medium.wav", "audio/pedal-hat-hard.wav", "audio/pedal-hat-hard.wav"],
     tom1: ["audio/tom1-soft.wav", "audio/tom1-medium.wav", "audio/tom1-hard.wav", "audio/tom1-accent.wav"],
-    // Single synthesised sample: a documented gap in the source library.
-    tom2: ["audio/tom2.wav"],
+    // Four acoustic velocity layers from Karoryfer Samples' Gogodze Phu Vol II
+    // middle tom (source layers 1/2/3/5; see ATTRIBUTION.md).
+    tom2: ["audio/tom2-soft.wav", "audio/tom2-medium.wav", "audio/tom2-hard.wav", "audio/tom2-accent.wav"],
     tom3: ["audio/tom3-soft.wav", "audio/tom3-medium.wav", "audio/tom3-hard.wav", "audio/tom3-accent.wav"],
     crash: ["audio/crash-soft.wav", "audio/crash-medium.wav", "audio/crash-hard.wav", "audio/crash-hard.wav"],
     ride: ["audio/ride-soft.wav", "audio/ride-medium.wav", "audio/ride-hard.wav", "audio/ride-hard.wav"]
@@ -44145,6 +44146,18 @@ var RudimentBridge = (() => {
       bpm = change.bpm;
     }
     return bpm;
+  }
+  function transportSecondsAtBeat(beats, segments) {
+    const sorted = segments.slice().sort((a, b) => a.beat - b.beat);
+    let seconds = 0, previous = 0, bpm = sorted.length ? sorted[0].bpm : 120;
+    for (const segment of sorted) {
+      if (segment.beat >= beats) break;
+      if (segment.beat <= previous) continue;
+      seconds += (segment.beat - previous) * 60 / bpm;
+      previous = segment.beat;
+      bpm = segment.bpm;
+    }
+    return seconds + (beats - previous) * 60 / bpm;
   }
   function transportPositionAtBeat(beat, meter) {
     const bars = Math.floor(beat / meter), within = beat - bars * meter;
@@ -44525,16 +44538,6 @@ var RudimentBridge = (() => {
     const bars = options.displayBars, barIndex = Math.floor(position / options.meter);
     return Array.isArray(bars) && bars.length ? Number(bars[Math.min(barIndex, bars.length - 1)]) * options.meter + position - barIndex * options.meter : rangeStart + position;
   }
-  function nextDownbeatScoreBeat(musicalBeat, options) {
-    const meter = options.meter, rangeStart = Number(options.displayRangeStart) || 0;
-    const rangeBeats = Math.max(1e-3, Number(options.displayRangeBeats) || options.exerciseBeats);
-    const rel = musicalBeat - rangeStart;
-    if (!(rel >= 0)) return null;
-    const pass = Math.floor(rel / rangeBeats), within = rel - pass * rangeBeats;
-    const barIndex = Math.floor(within / meter);
-    const nextDownbeat = (barIndex + 1) * meter < rangeBeats - 1e-6 ? rangeStart + pass * rangeBeats + (barIndex + 1) * meter : rangeStart + (pass + 1) * rangeBeats;
-    return nextDownbeat < options.totalBeats - 1e-6 ? scoreBeatForDisplay(nextDownbeat, options.offsetBeat || 0, options) : null;
-  }
   var audio = {
     raw: null,
     snareGain: null,
@@ -44571,6 +44574,7 @@ var RudimentBridge = (() => {
     clickRepeatId: null,
     continuationAdoptions: 0,
     clickLog: [],
+    referenceLog: [],
     preload() {
       this.state = "loading";
       this.raw ??= getContext().rawContext;
@@ -44876,6 +44880,7 @@ var RudimentBridge = (() => {
       this.scheduledVoices.clear();
       this.activeRun = null;
       visualMetronome.stop();
+      this.referenceLog.length = 0;
     },
     setTempo(bpm) {
       const requested = Math.max(30, Math.min(250, Number(bpm) || 60)), run = this.activeRun;
@@ -44889,11 +44894,11 @@ var RudimentBridge = (() => {
       playheadDebug.setTempo(requested);
       return true;
     },
-    async start(options, onFrame, onDone) {
+    async start(options, onFrame, onDone, onHandoff) {
       const previousRun = this.activeRun;
       let adopt = null;
-      if (options.continuation && previousRun && getTransport().state === "started" && Number.isFinite(previousRun.boundaryPerf) && previousRun.boundaryPerf > 0) {
-        const boundaryBeats = previousRun.countBeats + Math.max(0, previousRun.totalBeats - previousRun.offset);
+      if (options.continuation && previousRun && !previousRun.superseded && getTransport().state === "started" && Number.isFinite(previousRun.boundaryPerf) && previousRun.boundaryPerf > 0) {
+        const boundaryBeats = previousRun.boundaryBeats;
         if (Number.isFinite(boundaryBeats) && boundaryBeats > 0)
           adopt = { boundaryBeats, boundaryPerf: previousRun.boundaryPerf, transportStart: previousRun.transportStart };
       }
@@ -44921,18 +44926,32 @@ var RudimentBridge = (() => {
       const remaining = Math.max(0, options.totalBeats - offset), scoringTailBeats = Math.max(0, Number(options.scoringTailBeats) || 0);
       const countInSeconds = countBeats * 60 / initialBpm, subdivision = Math.max(1, options.subdivision || 1), interval = `${4 * subdivision}n`;
       const referenceNotes = (options.referenceNotes || []).filter((note) => Number.isFinite(Number(note.beat)) && Number(note.beat) >= offset - 1e-6 && Number(note.beat) < options.totalBeats - 1e-6 && Number(note.velocity) > 0);
-      this.activeRun = { tempoMap, sourceBpm, tempoScale, offset, countBeats, totalBeats: options.totalBeats, runPerformance: 0, referenceNoteCount: referenceNotes.length, metronome: options.metronome, timbre: options.timbre };
-      transport.bpm.value = initialBpm;
+      this.activeRun = { tempoMap, sourceBpm, tempoScale, offset, countBeats, totalBeats: options.totalBeats, runPerformance: 0, referenceNoteCount: referenceNotes.length, metronome: options.metronome, timbre: options.timbre, boundaryBeats: countBeats + remaining, boundaryPerf: 0, superseded: false, handoffFired: false, handoffMarginBeats: 0, tempoSegments: [] };
       transport.timeSignature = options.meter;
+      if (!adopt) {
+        const clock = getContext();
+        transportStart = options.immediate ? Math.max(this.raw.currentTime + clock.updateInterval, this.outputTime(performance.now()) + clock.lookAhead) : now();
+        runPerformance = this.perfAt(transportStart + countInSeconds);
+        transport.bpm.value = initialBpm;
+      }
+      this.activeRun.tempoSegments = adopt ? previousRun.tempoSegments.concat([{ beat: adopt.boundaryBeats, bpm: initialBpm }]) : [{ beat: 0, bpm: initialBpm }];
+      const boundaryAudioTime = transportStart + transportSecondsAtBeat(this.activeRun.boundaryBeats, this.activeRun.tempoSegments);
+      this.activeRun.boundaryPerf = this.perfAt(boundaryAudioTime);
+      if (adopt) transport.bpm.setValueAtTime(initialBpm, transportStart + transportSecondsAtBeat(countBeats, this.activeRun.tempoSegments));
       for (const change of tempoMap) {
         if (change.beat <= offset) continue;
-        const position = transportPositionAtBeat(countBeats + change.beat - offset, options.meter);
+        const at = countBeats + change.beat - offset;
+        this.activeRun.tempoSegments.push({ beat: at, bpm: change.bpm * tempoScale });
+        const position = transportPositionAtBeat(at, options.meter);
         transport.scheduleOnce((time) => {
           if (generation === this.generation) this.activeRun && transport.bpm.setValueAtTime(change.bpm * this.activeRun.tempoScale, time);
         }, position);
       }
       for (const note of referenceNotes) {
-        const position = transportPositionAtBeat(countBeats + Number(note.beat) - offset, options.meter);
+        const at = countBeats + Number(note.beat) - offset;
+        if (this.referenceLog.length >= 512) this.referenceLog.shift();
+        this.referenceLog.push({ performanceTime: this.perfAt(transportStart + transportSecondsAtBeat(at, this.activeRun.tempoSegments)), beat: Number(note.beat), instrument: note.instrument ?? "snare" });
+        const position = transportPositionAtBeat(at, options.meter);
         transport.scheduleOnce((time) => {
           if (generation === this.generation) this.playDrum(note.instrument ?? "snare", note.articulation ?? "unspecified", Math.max(1, Math.min(127, Math.round(Number(note.velocity) || 1))), time);
         }, position);
@@ -44958,10 +44977,20 @@ var RudimentBridge = (() => {
           transport.scheduleOnce((time) => scheduleClick(time, true), position);
         }
       }
-      if (options.continuationCandidate) {
-        transport.scheduleOnce((time) => {
-          if (generation === this.generation && this.activeRun) this.activeRun.boundaryPerf = this.perfAt(time);
-        }, transportPositionAtBeat(countBeats + remaining, options.meter));
+      if (options.continuationCandidate && onHandoff) {
+        const boundaryBpm = tempoAtBeat(offset + remaining - 1e-6, tempoMap, sourceBpm) * tempoScale;
+        const marginBeats = Math.max(
+          Math.min(260 * boundaryBpm / 6e4, options.meter * 0.75, remaining * 0.5),
+          getContext().lookAhead * boundaryBpm / 60 + 0.06
+        );
+        this.activeRun.handoffMarginBeats = marginBeats;
+        transport.scheduleOnce(() => {
+          if (generation !== this.generation) return;
+          const run2 = this.activeRun;
+          if (!run2 || run2.handoffFired) return;
+          run2.handoffFired = true;
+          onHandoff();
+        }, transportPositionAtBeat(countBeats + remaining - marginBeats, options.meter));
       }
       const practiceStep = Math.ceil(offset * subdivision);
       const firstPracticeBeat = adopt ? Math.ceil((transport.getTicksAtTime(this.outputTime(performance.now())) / transport.PPQ + getContext().lookAhead * initialBpm / 60) * subdivision - 1e-6) / subdivision : countBeats + practiceStep / subdivision - offset;
@@ -44970,28 +44999,27 @@ var RudimentBridge = (() => {
         this.clickRepeatId = null;
       }
       this.clickRepeatId = transport.scheduleRepeat((time) => scheduleClick(time), interval, transportPositionAtBeat(firstPracticeBeat, options.meter));
-      if (!adopt) {
-        const clock = getContext();
-        transportStart = options.immediate ? Math.max(this.raw.currentTime + clock.updateInterval, this.outputTime(performance.now()) + clock.lookAhead) : now();
-        runPerformance = this.perfAt(transportStart + countInSeconds);
-        transport.start(transportStart);
-      }
+      if (!adopt) transport.start(transportStart);
       this.activeRun.transportStart = transportStart;
       this.activeRun.runPerformance = runPerformance;
-      const initialBeat = adopt ? offset + Math.max(0, transport.getTicksAtTime(this.outputTime(performance.now())) / transport.PPQ - countBeats) : offset - countBeats;
+      const initialBeat = adopt ? offset + transport.getTicksAtTime(this.outputTime(performance.now())) / transport.PPQ - countBeats : offset - countBeats;
       this.lastBeat = initialBeat;
       this.activeRun.presentedBeat = initialBeat;
-      updateScore(scoreBeatForDisplay(Math.min(initialBeat, options.totalBeats - 1e-6), offset, options));
+      const run = this.activeRun;
+      const displayBeatOf = (value) => adopt && value < 0 ? options.totalBeats + value : value;
+      updateScore(scoreBeatForDisplay(Math.min(displayBeatOf(initialBeat), options.totalBeats - 1e-6), offset, options));
       onFrame(initialBeat, performance.now(), runPerformance);
-      if (presentation.isActive()) presentation.position(initialBeat, transport.bpm.value);
+      if (presentation.isActive()) presentation.position(displayBeatOf(initialBeat), transport.bpm.value);
+      if (adopt && previousRun) previousRun.superseded = true;
       let lastStateFrame = -Infinity;
       let lastAnimationFrame = performance.now();
       const frame = (frameTimestamp) => {
         if (generation !== this.generation) return;
+        if (run.superseded) return;
         const now2 = performance.now();
-        const elapsedBeats = elapsedTransportBeats(this.activeRun, now2);
+        const elapsedBeats = elapsedTransportBeats(run, now2);
         const projectedMs = Number.isFinite(frameTimestamp) && now2 - frameTimestamp <= FRAME_DISPATCH_TOLERANCE_MS ? frameTimestamp : now2;
-        const projectedBeats = elapsedTransportBeats(this.activeRun, projectedMs);
+        const projectedBeats = elapsedTransportBeats(run, projectedMs);
         const frameInterval = now2 - lastAnimationFrame;
         performanceProfile.record("animation_frame_interval_ms", frameInterval);
         lastAnimationFrame = now2;
@@ -45001,29 +45029,28 @@ var RudimentBridge = (() => {
         }
         const beat = offset + elapsedBeats - countBeats;
         let projectedBeat = offset + projectedBeats - countBeats;
-        const run = this.activeRun;
-        if (run && Number.isFinite(run.presentedBeat) && projectedBeat < run.presentedBeat && run.presentedBeat - projectedBeat <= PRESENTED_JITTER_BEATS) projectedBeat = run.presentedBeat;
-        if (run) run.presentedBeat = Math.min(projectedBeat, options.totalBeats - 1e-6);
+        if (Number.isFinite(run.presentedBeat) && projectedBeat < run.presentedBeat && run.presentedBeat - projectedBeat <= PRESENTED_JITTER_BEATS) projectedBeat = run.presentedBeat;
+        run.presentedBeat = Math.min(projectedBeat, options.totalBeats - 1e-6);
         const musicalBeat = Math.min(projectedBeat, options.totalBeats - 1e-6);
         this.lastBeat = Math.min(beat, options.totalBeats);
-        const scoreBeat = scoreBeatForDisplay(musicalBeat, offset, options);
-        const leadInBeat = scoreBeat >= 0 ? nextDownbeatScoreBeat(musicalBeat, options) : null;
+        const displayBeat = displayBeatOf(musicalBeat);
+        const scoreBeat = scoreBeatForDisplay(displayBeat, offset, options);
         const bars = options.displayBars;
-        if (scoreBeat >= 0 && Array.isArray(bars) && bars.length) {
-          const displayBar = Math.floor(scoreBeat / options.meter), previous = this.activeRun?.lastDisplayBar;
+        if (displayBeat >= 0 && Array.isArray(bars) && bars.length) {
+          const displayBar = Math.floor(scoreBeat / options.meter), previous = run.lastDisplayBar;
           if (Number.isInteger(previous) && displayBar !== previous && displayBar !== previous + 1) scrollScoreToBeat(scoreBeat);
-          if (this.activeRun) this.activeRun.lastDisplayBar = displayBar;
+          run.lastDisplayBar = displayBar;
         }
         if (playheadDebug.enabled) {
           const callbackSampleBeat = scoreBeatForDisplay(Math.min(beat, options.totalBeats - 1e-6), offset, options);
           playheadDebug.observe({ projectionMs: projectedMs, now: now2, source: audio.lastOutputSource, residualMs: audio.lastOutputResidualMs, callbackX: positionAtBeat(callbackSampleBeat).x });
         }
-        updateScore(scoreBeat, void 0, true, leadInBeat);
-        if (presentation.isActive()) presentation.position(musicalBeat, transport.bpm.value);
-        visualMetronome.render(Math.min(beat, options.totalBeats - 1e-6), options.meter, subdivision, now2);
+        updateScore(scoreBeat, void 0, true);
+        if (presentation.isActive()) presentation.position(displayBeat, transport.bpm.value);
+        visualMetronome.render(Math.min(displayBeat, options.totalBeats - 1e-6), options.meter, subdivision, now2);
         if (diagnostics.stateTick && (now2 - lastStateFrame >= 32 || beat >= options.totalBeats)) {
           lastStateFrame = now2;
-          const tickBeat = beat, tickNow = now2, tickStart = this.activeRun?.runPerformance ?? runPerformance;
+          const tickBeat = beat, tickNow = now2, tickStart = run.runPerformance ?? runPerformance;
           deferTick(() => {
             if (generation !== this.generation) return;
             const started = performance.now();
@@ -45031,16 +45058,15 @@ var RudimentBridge = (() => {
             recordTickDuration(performance.now() - started);
           });
         }
+        if (options.continuationCandidate && onHandoff && !run.handoffFired && elapsedBeats >= countBeats + remaining - run.handoffMarginBeats && elapsedBeats < countBeats + remaining) {
+          run.handoffFired = true;
+          onHandoff();
+        }
         if (elapsedBeats >= countBeats + remaining + scoringTailBeats) {
           flushPendingTick();
-          if (!options.continuationCandidate) {
+          if (!options.continuationCandidate || this.activeRun === run) {
             this.stop();
             if (!diagnostics.stateTick) updateScore(-1);
-          } else {
-            const staleRun = this.activeRun;
-            setTimeout(() => {
-              if (generation === this.generation && this.activeRun === staleRun) this.stop();
-            }, 2e3);
           }
           onDone();
         } else this.raf = requestAnimationFrame(frame);
@@ -45576,17 +45602,13 @@ var RudimentBridge = (() => {
     overlay.className = "playhead-overlay";
     overlay.setAttribute("aria-hidden", "true");
     element2.appendChild(overlay);
-    const preview = document.createElement("div");
-    preview.className = "playhead-preview";
-    preview.setAttribute("aria-hidden", "true");
-    element2.appendChild(preview);
     const noteByExpectedId = /* @__PURE__ */ new Map(), noteByBeatInstrument = /* @__PURE__ */ new Map(), notesByRow = Array.from({ length: lineCount }, () => []);
     for (const meta of notesMeta) {
       if (meta.hit?.id) noteByExpectedId.set(meta.hit.id, meta);
       noteByBeatInstrument.set(`${Number(meta.beat).toFixed(6)}|${instrumentForHit(meta.hit)}`, meta);
       notesByRow[meta.row]?.push(meta);
     }
-    scoreData = { notes: notesMeta, notesByRow, noteByExpectedId, noteByBeatInstrument, headYCache: /* @__PURE__ */ new WeakMap(), appliedExpectedJudgements: /* @__PURE__ */ new Map(), appliedUnmatchedMarkers: /* @__PURE__ */ new Map(), markerLayer: markers, paintedGroups: /* @__PURE__ */ new Set(), svg, playhead: line, playheadOverlay: overlay, playheadPreview: preview, totalBeats: barCount * metersPerBar, meter: metersPerBar, container: element2, bars: barLayouts, viewportWidth: width, viewportHeight, rowHeight: scoreRowHeight, maxScroll: Math.max(0, height - viewportHeight), cameraY: element2.scrollTop, preserveCameraBar: null, preserveViewportOnRewind: false, lastPlayheadRow: -1, lastPlayheadVisible: false, exercise, lastBeat: -Infinity, lastJudgements: [] };
+    scoreData = { notes: notesMeta, notesByRow, noteByExpectedId, noteByBeatInstrument, headYCache: /* @__PURE__ */ new WeakMap(), appliedExpectedJudgements: /* @__PURE__ */ new Map(), appliedUnmatchedMarkers: /* @__PURE__ */ new Map(), markerLayer: markers, paintedGroups: /* @__PURE__ */ new Set(), svg, playhead: line, playheadOverlay: overlay, totalBeats: barCount * metersPerBar, meter: metersPerBar, container: element2, bars: barLayouts, viewportWidth: width, viewportHeight, rowHeight: scoreRowHeight, maxScroll: Math.max(0, height - viewportHeight), cameraY: element2.scrollTop, preserveCameraBar: null, preserveViewportOnRewind: false, lastPlayheadRow: -1, lastPlayheadVisible: false, exercise, lastBeat: -Infinity, lastJudgements: [] };
     playheadDebug.attachContainer(element2);
     if (scoreScrollContainer !== element2) {
       scoreScrollContainer?.removeEventListener("scroll", onScoreScroll);
@@ -46093,7 +46115,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     performanceProfile.record("feedback_geometry_fallbacks", feedbackGeometryFallbacks);
     performanceProfile.record("feedback_reused_judgements", feedbackReused);
   }
-  function updateScore(beat, judgements, loopAware = false, leadInBeat = null) {
+  function updateScore(beat, judgements, loopAware = false) {
     const profileStart = performanceProfile.enabled ? performance.now() : 0;
     const hasJudgements = Array.isArray(judgements);
     const { notes, svg, container } = scoreData;
@@ -46137,21 +46159,6 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
         scoreData.lastPlayheadVisible = visible;
       } else if (mirror && playhead.classList.contains("visible") !== visible) {
         playhead.classList.toggle("visible", visible);
-      }
-      const preview = scoreData.playheadPreview;
-      if (preview) {
-        const barEndBeat = (position.bar + 1) * scoreData.meter;
-        const show = leadInBeat !== null && beat >= 0 && beat >= barEndBeat - 1 && beat < barEndBeat;
-        if (show) {
-          const target = positionAtBeat(leadInBeat), targetBar = target.bar;
-          if (preview.dataset.targetBar !== String(targetBar)) {
-            preview.dataset.targetBar = String(targetBar);
-            preview.style.top = `${target.y1}px`;
-            preview.style.height = `${Math.max(1, target.y2 - target.y1)}px`;
-            preview.style.transform = `translate3d(${target.x}px,0,0)`;
-          }
-        }
-        if (show !== preview.classList.contains("visible")) preview.classList.toggle("visible", show);
       }
     }
     if (beat >= 0) {
@@ -46336,14 +46343,14 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     if (!file) return;
     const generation = ++midiLoadGeneration;
     if (file.size > maxFileBytes) {
-      callback(new Uint8Array(), file.name, `Files larger than ${maxFileBytes / 1024 / 1024} MB are not supported.`);
+      callback(new Uint8Array(), file.name, `Files larger than ${maxFileBytes / 1024 / 1024} MB are not supported.`, void 0, "");
       return;
     }
     try {
       const bytes = await file.arrayBuffer();
-      if (generation === midiLoadGeneration) callback(new Uint8Array(bytes), file.name, "");
+      if (generation === midiLoadGeneration) callback(new Uint8Array(bytes), file.name, "", void 0, "");
     } catch (error) {
-      if (generation === midiLoadGeneration) callback(new Uint8Array(), file.name, error?.message || "Could not read file.");
+      if (generation === midiLoadGeneration) callback(new Uint8Array(), file.name, error?.message || "Could not read file.", void 0, "");
     }
   }
   function chooseMidi(callback, maxFileBytes) {
@@ -46354,20 +46361,20 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     input.onchange = () => readFile(input.files?.[0], callback, maxFileBytes);
     input.click();
   }
-  async function loadBundled(url, callback, saveToLibrary = false, displayName = "") {
+  async function loadBundled(url, callback, saveToLibrary = false, displayName = "", builtinId = "") {
     const generation = ++midiLoadGeneration;
     try {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
-      if (generation === midiLoadGeneration) callback(new Uint8Array(bytes), displayName || url.split("/").pop(), "", saveToLibrary);
+      if (generation === midiLoadGeneration) callback(new Uint8Array(bytes), displayName || url.split("/").pop(), "", saveToLibrary, builtinId || "");
     } catch (error) {
       if (generation === midiLoadGeneration) callback(new Uint8Array(), displayName || url, error?.message || "Could not load bundled exercise.");
     }
   }
-  async function loadBundledFromLibrary(url, displayName = "") {
+  async function loadBundledFromLibrary(url, displayName = "", builtinId = "") {
     if (!midiFileCallback) return;
-    return loadBundled(url, midiFileCallback, false, displayName);
+    return loadBundled(url, midiFileCallback, false, displayName, builtinId);
   }
   var dropController;
   var midiFileCallback;
@@ -46441,7 +46448,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     configuredMidiInputId: () => initiallyConfiguredMidiInputId,
     ensureAudio: () => audio.ensure(),
     audioState: () => audio.state,
-    audioDiagnostics: () => ({ state: audio.state, contextState: audio.raw?.state ?? "uninitialised", activeRun: Boolean(audio.activeRun), currentBeat: audio.activeRun ? Math.min(audio.activeRun.totalBeats, transportBeat(audio.activeRun)) : audio.lastBeat, referenceNoteCount: audio.activeRun?.referenceNoteCount ?? 0, runMetronome: audio.activeRun?.metronome ?? false, runTimbre: audio.activeRun?.timbre ?? null, activeVoices: audio.voices.size, scheduledVoices: audio.scheduledVoices.size, openHatVoices: audio.openHatVoices.size, snareGain: audio.snareGain?.gain.value ?? 0, clickGain: audio.clickGain?.gain.value ?? 0, sampleLayers: audio.buffers.filter(Boolean).length, drumSampleCount: Object.values(audio.drumBuffers).filter((layers) => layers?.some(Boolean)).length, drumLayerCount: Object.values(audio.drumBuffers).reduce((sum, layers) => sum + (layers?.filter(Boolean).length ?? 0), 0), drumSampleErrors: { ...audio.drumSampleErrors }, drumStarts: { ...audio.drumStarts }, missingDrumSamples: [...unsupportedDrumSamples], metronomeSampleCount: Object.values(audio.metronomeBuffers).filter(Boolean).length, metronomeSampleNames: Object.keys(audio.metronomeBuffers), metronomeSampleErrors: { ...audio.metronomeSampleErrors }, sampleErrors: [...audio.sampleErrors], snareStarts: audio.snareStarts, lastSnareError: audio.lastSnareError, lastMetronomeError: audio.lastMetronomeError, transportBpm: getTransport().bpm.value, transportTicks: getTransport().ticks, continuationAdoptions: audio.continuationAdoptions, metronomeClickSchedule: audio.clickLog.map((entry) => ({ performanceTime: entry.performanceTime, beat: entry.beat })), layerPeaks: [...audio.layerPeaks], layerGains: [...audio.layerGains], velocityGains: Array.from({ length: 127 }, (_, index) => velocityGain(index + 1)), velocityLayers: Array.from({ length: 127 }, (_, index) => velocityLayers(index + 1)) }),
+    audioDiagnostics: () => ({ state: audio.state, contextState: audio.raw?.state ?? "uninitialised", activeRun: Boolean(audio.activeRun), currentBeat: audio.activeRun ? Math.min(audio.activeRun.totalBeats, transportBeat(audio.activeRun)) : audio.lastBeat, referenceNoteCount: audio.activeRun?.referenceNoteCount ?? 0, runMetronome: audio.activeRun?.metronome ?? false, runTimbre: audio.activeRun?.timbre ?? null, activeVoices: audio.voices.size, scheduledVoices: audio.scheduledVoices.size, openHatVoices: audio.openHatVoices.size, snareGain: audio.snareGain?.gain.value ?? 0, clickGain: audio.clickGain?.gain.value ?? 0, sampleLayers: audio.buffers.filter(Boolean).length, drumSampleCount: Object.values(audio.drumBuffers).filter((layers) => layers?.some(Boolean)).length, drumLayerCount: Object.values(audio.drumBuffers).reduce((sum, layers) => sum + (layers?.filter(Boolean).length ?? 0), 0), drumSampleErrors: { ...audio.drumSampleErrors }, drumStarts: { ...audio.drumStarts }, missingDrumSamples: [...unsupportedDrumSamples], metronomeSampleCount: Object.values(audio.metronomeBuffers).filter(Boolean).length, metronomeSampleNames: Object.keys(audio.metronomeBuffers), metronomeSampleErrors: { ...audio.metronomeSampleErrors }, sampleErrors: [...audio.sampleErrors], snareStarts: audio.snareStarts, lastSnareError: audio.lastSnareError, lastMetronomeError: audio.lastMetronomeError, transportBpm: getTransport().bpm.value, transportTicks: getTransport().ticks, continuationAdoptions: audio.continuationAdoptions, metronomeClickSchedule: audio.clickLog.map((entry) => ({ performanceTime: entry.performanceTime, beat: entry.beat })), referenceSchedule: audio.referenceLog.map((entry) => ({ performanceTime: entry.performanceTime, beat: entry.beat, instrument: entry.instrument })), layerPeaks: [...audio.layerPeaks], layerGains: [...audio.layerGains], velocityGains: Array.from({ length: 127 }, (_, index) => velocityGain(index + 1)), velocityLayers: Array.from({ length: 127 }, (_, index) => velocityLayers(index + 1)) }),
     identifyMetronomeBuffer: (buffer) => Object.entries(audio.metronomeBuffers).find(([, sample]) => sample === buffer)?.[0] ?? null,
     playSnare: (velocity) => audio.monitorSnare(velocity),
     playDrum: (instrument, articulation, velocity) => audio.monitorDrum(instrument, articulation, velocity),
@@ -46454,9 +46461,10 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
       if (audio.snareGain) audio.snareGain.gain.value = snare;
       if (audio.clickGain) audio.clickGain.gain.value = click * 1.5;
     },
-    startAudio: (options, frame, done) => audio.start(options, frame, done),
+    startAudio: (options, frame, done, handoff) => audio.start(options, frame, done, handoff),
     setAudioTempo: (bpm) => audio.setTempo(bpm),
     currentAudioBeat: () => audio.activeRun ? Math.min(audio.activeRun.totalBeats, transportBeat(audio.activeRun)) : Number.NaN,
+    settledAudioBeat: () => audio.lastBeat,
     audioOutputRunning: () => !!audio.raw && audio.raw.state === "running",
     stopAudio: () => audio.stop(),
     startCalibration: () => audio.calibration(),
@@ -46465,7 +46473,6 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     bindScoreSelection,
     scrollScoreToBeat,
     updateScore,
-    nextDownbeatScoreBeat,
     queueScoreFeedback,
     flushScoreFeedback,
     clearScoreFeedback,
