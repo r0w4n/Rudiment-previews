@@ -43971,6 +43971,53 @@ var RudimentBridge = (() => {
     if (document.visibilityState === "hidden") practiceTime.stop();
   });
   window.addEventListener("pagehide", () => practiceTime.stop());
+  var wakeLock = {
+    handle: null,
+    generation: 0,
+    exerciseOpen: false,
+    supported: typeof navigator !== "undefined" && typeof navigator.wakeLock?.request === "function",
+    request() {
+      if (!this.supported || !this.exerciseOpen || this.handle) return;
+      if (document.visibilityState !== "visible") return;
+      const generation = ++this.generation;
+      let pending;
+      try {
+        pending = navigator.wakeLock.request("screen");
+      } catch {
+        pending = null;
+      }
+      if (!pending) return;
+      pending.then((handle) => {
+        if (generation !== this.generation || !this.exerciseOpen || this.handle) {
+          handle.release?.().catch(() => {
+          });
+          return;
+        }
+        this.handle = handle;
+        handle.addEventListener("release", () => {
+          this.handle = null;
+        }, { once: true });
+      }).catch(() => {
+      });
+    },
+    release() {
+      this.generation++;
+      const handle = this.handle;
+      this.handle = null;
+      if (handle) handle.release?.().catch(() => {
+      });
+    },
+    setActive(active) {
+      this.exerciseOpen = active;
+      if (active) this.request();
+      else this.release();
+    }
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") wakeLock.release();
+    else if (wakeLock.exerciseOpen) wakeLock.request();
+  });
+  window.addEventListener("pagehide", () => wakeLock.release());
   var clampVelocity = (velocity) => Math.max(1, Math.min(127, Number(velocity) || 1));
   var velocityGain = (velocity) => {
     const normalised = (clampVelocity(velocity) - 1) / 126;
@@ -46558,6 +46605,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     loadSessions: () => all("sessions"),
     clearHistory: () => practiceTime.clearHistory(),
     setPracticeActive: (active) => active ? practiceTime.start() : practiceTime.stop(),
+    setWakeLockActive: (active) => wakeLock.setActive(Boolean(active)),
     loadPracticeTime: () => practiceTime.read(),
     saveSettings: (value) => put("settings", { key: "app", value }),
     loadSettings: async () => (await (await dbPromise).get("settings", "app"))?.value || {},
