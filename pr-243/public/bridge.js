@@ -45304,7 +45304,7 @@ var RudimentBridge = (() => {
     const compactLandscape = window.innerHeight <= 600 && window.innerWidth > window.innerHeight;
     const scoreTopMargin = compactLandscape ? 25 : SCORE_TOP_MARGIN, scoreBottomMargin = compactLandscape ? 7 : SCORE_BOTTOM_MARGIN;
     const renderer = new Renderer(element2, Renderer.Backends.SVG);
-    const notesMeta = [], firstNoteByRow = [], barLayouts = [], staves = [], barSlots = /* @__PURE__ */ new Map(), barSlotBeats = /* @__PURE__ */ new Map(), beams = [], tuplets = [], eventHitsByNote = /* @__PURE__ */ new Map();
+    const notesMeta = [], firstNoteByRow = [], barLayouts = [], staves = [], barSlots = /* @__PURE__ */ new Map(), barSlotBeats = /* @__PURE__ */ new Map(), barSlotDurations = /* @__PURE__ */ new Map(), beams = [], tuplets = [], eventHitsByNote = /* @__PURE__ */ new Map();
     const firstStave = new Stave(14, scoreTopMargin, availableWidth);
     firstStave.setConfigForLines(Array.from({ length: 5 }, (_, index) => ({ visible: !singleLine || index === 2 })));
     firstStave.setBegBarType(BarlineType.NONE).addClef("percussion").addTimeSignature(`${exercise.meter_numerator}/${exercise.meter_denominator}`);
@@ -45341,6 +45341,7 @@ var RudimentBridge = (() => {
       const xStart = stave.getNoteStartX() + bar % barsPerLine * barWidth;
       barLayouts.push({ index: bar, startBeat: bar * metersPerBar, endBeat: (bar + 1) * metersPerBar, row, xStart, xEnd: xStart + barWidth, y: stave.getY(), y1: stave.getYForLine(firstLine) - 12, y2: stave.getYForLine(lastLine) + 12 });
     }
+    const rowTickablesByRow = [];
     for (let row = 0; row < lineCount; row++) {
       const firstBar = row * barsPerLine, lastBar = Math.min(barCount, firstBar + barsPerLine), rowTickables = [];
       for (let bar = firstBar; bar < lastBar; bar++) {
@@ -45353,6 +45354,7 @@ var RudimentBridge = (() => {
             for (const value2 of restValues(group.position - cursor)) {
               const rest = noteWithDuration(["b/4"], value2, true);
               barSlotBeats.set(rest, cursor);
+              barSlotDurations.set(rest, value2);
               slots.push(rest);
               cursor += value2;
             }
@@ -45373,6 +45375,7 @@ var RudimentBridge = (() => {
             note.addModifier(note.rudimentAccent, 0);
           }
           barSlotBeats.set(note, group.position);
+          barSlotDurations.set(note, value);
           slots.push(note);
           for (const hit of group.hits) {
             const key = pitchForHit(hit), meta = { note, beat: hit.beat, notationBeat: group.position, durationBeats: value, hit, key, headIndex: Math.max(0, keys.indexOf(key)), row, bar };
@@ -45399,6 +45402,7 @@ var RudimentBridge = (() => {
         if (cursor < end - 1e-3) for (const value of restValues(end - cursor)) {
           const rest = noteWithDuration(["b/4"], value, true);
           barSlotBeats.set(rest, cursor);
+          barSlotDurations.set(rest, value);
           slots.push(rest);
           cursor += value;
         }
@@ -45407,25 +45411,34 @@ var RudimentBridge = (() => {
         tuplets.push(...tupletsFor(slots));
         beams.push(...Beam.generateBeams(slots, { groups: beamGroups, stemDirection: 1 }));
       }
+      rowTickablesByRow.push(rowTickables);
+    }
+    let gridPad = Infinity;
+    for (const duration of barSlotDurations.values()) if (duration < gridPad) gridPad = duration;
+    if (!Number.isFinite(gridPad) || gridPad <= 0) gridPad = 0;
+    for (let row = 0; row < lineCount; row++) {
+      const firstBar = row * barsPerLine, lastBar = Math.min(barCount, firstBar + barsPerLine), rowTickables = rowTickablesByRow[row];
       const voice = new Voice({ numBeats: (lastBar - firstBar) * metersPerBar, beatValue: 4 }).setStrict(false);
       voice.addTickables(rowTickables);
       new Formatter().joinVoices([voice]).format([voice], staves[row].getNoteEndX() - staves[row].getNoteStartX());
-      const firstSlot = barSlots.get(firstBar)?.[0];
       const stavePadding = Metrics.get("Stave.padding", 0);
-      const rowStartRelativeX = (firstSlot ? firstSlot.getGlyphWidth() / 2 : 0) + stavePadding;
-      const rowStartX = staves[row].getNoteStartX() + rowStartRelativeX;
-      const barlineX = staves[row].getX() + staves[row].getWidth();
+      const noteStartX = staves[row].getNoteStartX();
+      const rowRhythmicStart = noteStartX + stavePadding;
+      const rowRhythmicEnd = staves[row].getX() + staves[row].getWidth();
+      const rowRhythmicWidth = Math.max(1, rowRhythmicEnd - rowRhythmicStart);
       for (let bar = firstBar; bar < lastBar; bar++) {
-        const layout = barLayouts[bar], xStart = rowStartX + (bar - firstBar) * barWidth;
-        const beatSpan = bar === lastBar - 1 ? Math.max(1, barlineX - xStart) : barWidth;
-        layout.beatWidth = beatSpan;
+        const layout = barLayouts[bar], slotIndex = bar - firstBar, barRhythmicWidth = rowRhythmicWidth / (lastBar - firstBar);
+        const xStart = rowRhythmicStart + slotIndex * barRhythmicWidth;
+        const xEnd = bar === lastBar - 1 ? rowRhythmicEnd : rowRhythmicStart + (slotIndex + 1) * barRhythmicWidth;
+        layout.gridPad = gridPad;
+        layout.beatWidth = Math.max(1, xEnd - xStart);
+        layout.pixelsPerBeat = layout.beatWidth / (metersPerBar + gridPad);
         layout.xStart = xStart;
-        layout.xEnd = xStart + beatSpan;
-        const pixelsPerBeat = beatSpan / metersPerBar;
+        layout.xEnd = xStart + layout.beatWidth;
         for (const slot of barSlots.get(bar) ?? []) {
           const tickContext = slot.getTickContext(), xShift = slot.getX() - tickContext.getX();
-          const targetCenter = rowStartRelativeX + (bar - firstBar) * barWidth + (barSlotBeats.get(slot) - layout.startBeat) * pixelsPerBeat;
-          tickContext.setX(targetCenter - xShift - slot.getGlyphWidth() / 2 - stavePadding);
+          const targetCenter = xStart + (gridPad + barSlotBeats.get(slot) - layout.startBeat) * layout.pixelsPerBeat;
+          tickContext.setX(targetCenter - noteStartX - xShift - slot.getGlyphWidth() / 2 - stavePadding);
         }
       }
       voice.draw(context2, staves[row]);
@@ -45438,7 +45451,7 @@ var RudimentBridge = (() => {
       const firstNote = firstNoteByRow[row], head = firstNote?.note.getSVGElement?.()?.querySelector(".vf-notehead > text");
       const bounds = head?.getBBox();
       if (!firstNote || !bounds) continue;
-      const layout = barLayouts[firstNote.bar], target = layout.xStart + (firstNote.notationBeat - layout.startBeat) * layout.beatWidth / metersPerBar;
+      const layout = barLayouts[firstNote.bar], target = layout.xStart + (layout.gridPad + firstNote.notationBeat - layout.startBeat) * layout.pixelsPerBeat;
       const correction = bounds.x + bounds.width / 2 - target;
       for (let bar = row * barsPerLine; bar < Math.min(barCount, (row + 1) * barsPerLine); bar++) {
         barLayouts[bar].xStart += correction;
@@ -45666,8 +45679,9 @@ var RudimentBridge = (() => {
     const value = Math.max(0, Math.min(scoreData.totalBeats, beat));
     const index = Math.min(bars.length - 1, Math.floor(value / scoreData.meter));
     const bar = bars[index];
-    const ratio = Math.max(0, Math.min(1, (value - bar.startBeat) / Math.max(1e-3, bar.endBeat - bar.startBeat)));
-    return { x: bar.xStart + (bar.xEnd - bar.xStart) * ratio, y: bar.y, y1: bar.y1, y2: bar.y2, row: bar.row, bar: index };
+    const rel = Math.max(0, Math.min(bar.endBeat - bar.startBeat, value - bar.startBeat));
+    const pad = bar.gridPad ?? 0;
+    return { x: bar.xStart + (pad + rel) * (bar.pixelsPerBeat ?? (bar.beatWidth ?? 0) / Math.max(1e-3, bar.endBeat - bar.startBeat)), y: bar.y, y1: bar.y1, y2: bar.y2, row: bar.row, bar: index };
   }
   var playheadDebug = {
     get enabled() {
