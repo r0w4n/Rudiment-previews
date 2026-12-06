@@ -44081,7 +44081,12 @@ var RudimentBridge = (() => {
     return transport.getTicksAtTime(outputTime) / transport.PPQ;
   }
   var transportBeat = (run, now2 = performance.now()) => run.offset + elapsedTransportBeats(run, now2) - run.countBeats;
-  var presentation = createPresentationHost(() => audio.activeRun ? { beat: Math.min(audio.activeRun.totalBeats, transportBeat(audio.activeRun)), tempoBpm: getTransport().bpm.value } : null, highwayError);
+  var audibleBeat = (run, now2 = performance.now()) => {
+    const raw = transportBeat(run, now2);
+    if (run.adoptTail > 0 && raw < run.offset) return Math.min(run.totalBeats, run.adoptTail + raw);
+    return Math.min(run.totalBeats, raw);
+  };
+  var presentation = createPresentationHost(() => audio.activeRun ? { beat: audibleBeat(audio.activeRun), tempoBpm: getTransport().bpm.value } : null, highwayError);
   var highwayHandle = null;
   var highwayObserver = null;
   var highwaySelected = false;
@@ -44910,7 +44915,7 @@ var RudimentBridge = (() => {
     stop() {
       flushPendingTick();
       if (this.activeRun) {
-        this.lastBeat = Math.min(this.activeRun.totalBeats, transportBeat(this.activeRun));
+        this.lastBeat = audibleBeat(this.activeRun);
         if (presentation.isActive()) presentation.position(this.lastBeat, getTransport().bpm.value);
       }
       this.generation++;
@@ -44978,7 +44983,8 @@ var RudimentBridge = (() => {
       const remaining = Math.max(0, options.totalBeats - offset), scoringTailBeats = Math.max(0, Number(options.scoringTailBeats) || 0);
       const countInSeconds = countBeats * 60 / initialBpm, subdivision = Math.max(1, options.subdivision || 1), interval = `${4 * subdivision}n`;
       const referenceNotes = (options.referenceNotes || []).filter((note) => Number.isFinite(Number(note.beat)) && Number(note.beat) >= offset - 1e-6 && Number(note.beat) < options.totalBeats - 1e-6 && Number(note.velocity) > 0);
-      this.activeRun = { tempoMap, sourceBpm, tempoScale, offset, countBeats, totalBeats: options.totalBeats, runPerformance: 0, referenceNoteCount: referenceNotes.length, metronome: options.metronome, timbre: options.timbre, boundaryBeats: countBeats + remaining, boundaryPerf: 0, superseded: false, handoffFired: false, handoffMarginBeats: 0, tempoSegments: [] };
+      this.activeRun = { tempoMap, sourceBpm, tempoScale, offset, countBeats, totalBeats: options.totalBeats, runPerformance: 0, referenceNoteCount: referenceNotes.length, metronome: options.metronome, timbre: options.timbre, boundaryBeats: countBeats + remaining, boundaryPerf: 0, superseded: false, handoffFired: false, handoffMarginBeats: 0, adoptTail: 0, tempoSegments: [] };
+      if (adopt) this.activeRun.adoptTail = Math.max(0, previousRun.totalBeats - previousRun.offset);
       transport.timeSignature = options.meter;
       if (!adopt) {
         const clock = getContext();
@@ -46562,7 +46568,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     configuredMidiInputId: () => initiallyConfiguredMidiInputId,
     ensureAudio: () => audio.ensure(),
     audioState: () => audio.state,
-    audioDiagnostics: () => ({ state: audio.state, contextState: audio.raw?.state ?? "uninitialised", activeRun: Boolean(audio.activeRun), currentBeat: audio.activeRun ? Math.min(audio.activeRun.totalBeats, transportBeat(audio.activeRun)) : audio.lastBeat, referenceNoteCount: audio.activeRun?.referenceNoteCount ?? 0, runMetronome: audio.activeRun?.metronome ?? false, runTimbre: audio.activeRun?.timbre ?? null, activeVoices: audio.voices.size, scheduledVoices: audio.scheduledVoices.size, openHatVoices: audio.openHatVoices.size, snareGain: audio.snareGain?.gain.value ?? 0, clickGain: audio.clickGain?.gain.value ?? 0, sampleLayers: audio.buffers.filter(Boolean).length, drumSampleCount: Object.values(audio.drumBuffers).filter((layers) => layers?.some(Boolean)).length, drumLayerCount: Object.values(audio.drumBuffers).reduce((sum, layers) => sum + (layers?.filter(Boolean).length ?? 0), 0), drumSampleErrors: { ...audio.drumSampleErrors }, drumStarts: { ...audio.drumStarts }, missingDrumSamples: [...unsupportedDrumSamples], metronomeSampleCount: Object.values(audio.metronomeBuffers).filter(Boolean).length, metronomeSampleNames: Object.keys(audio.metronomeBuffers), metronomeSampleErrors: { ...audio.metronomeSampleErrors }, sampleErrors: [...audio.sampleErrors], snareStarts: audio.snareStarts, lastSnareError: audio.lastSnareError, lastMetronomeError: audio.lastMetronomeError, transportBpm: getTransport().bpm.value, transportTicks: getTransport().ticks, continuationAdoptions: audio.continuationAdoptions, metronomeClickSchedule: audio.clickLog.map((entry) => ({ performanceTime: entry.performanceTime, beat: entry.beat })), referenceSchedule: audio.referenceLog.map((entry) => ({ performanceTime: entry.performanceTime, beat: entry.beat, instrument: entry.instrument })), layerPeaks: [...audio.layerPeaks], layerGains: [...audio.layerGains], velocityGains: Array.from({ length: 127 }, (_, index) => velocityGain(index + 1)), velocityLayers: Array.from({ length: 127 }, (_, index) => velocityLayers(index + 1)) }),
+    audioDiagnostics: () => ({ state: audio.state, contextState: audio.raw?.state ?? "uninitialised", activeRun: Boolean(audio.activeRun), currentBeat: audio.activeRun ? audibleBeat(audio.activeRun) : audio.lastBeat, referenceNoteCount: audio.activeRun?.referenceNoteCount ?? 0, runMetronome: audio.activeRun?.metronome ?? false, runTimbre: audio.activeRun?.timbre ?? null, activeVoices: audio.voices.size, scheduledVoices: audio.scheduledVoices.size, openHatVoices: audio.openHatVoices.size, snareGain: audio.snareGain?.gain.value ?? 0, clickGain: audio.clickGain?.gain.value ?? 0, sampleLayers: audio.buffers.filter(Boolean).length, drumSampleCount: Object.values(audio.drumBuffers).filter((layers) => layers?.some(Boolean)).length, drumLayerCount: Object.values(audio.drumBuffers).reduce((sum, layers) => sum + (layers?.filter(Boolean).length ?? 0), 0), drumSampleErrors: { ...audio.drumSampleErrors }, drumStarts: { ...audio.drumStarts }, missingDrumSamples: [...unsupportedDrumSamples], metronomeSampleCount: Object.values(audio.metronomeBuffers).filter(Boolean).length, metronomeSampleNames: Object.keys(audio.metronomeBuffers), metronomeSampleErrors: { ...audio.metronomeSampleErrors }, sampleErrors: [...audio.sampleErrors], snareStarts: audio.snareStarts, lastSnareError: audio.lastSnareError, lastMetronomeError: audio.lastMetronomeError, transportBpm: getTransport().bpm.value, transportTicks: getTransport().ticks, continuationAdoptions: audio.continuationAdoptions, metronomeClickSchedule: audio.clickLog.map((entry) => ({ performanceTime: entry.performanceTime, beat: entry.beat })), referenceSchedule: audio.referenceLog.map((entry) => ({ performanceTime: entry.performanceTime, beat: entry.beat, instrument: entry.instrument })), layerPeaks: [...audio.layerPeaks], layerGains: [...audio.layerGains], velocityGains: Array.from({ length: 127 }, (_, index) => velocityGain(index + 1)), velocityLayers: Array.from({ length: 127 }, (_, index) => velocityLayers(index + 1)) }),
     identifyMetronomeBuffer: (buffer) => Object.entries(audio.metronomeBuffers).find(([, sample]) => sample === buffer)?.[0] ?? null,
     playSnare: (velocity) => audio.monitorSnare(velocity),
     playDrum: (instrument, articulation, velocity) => audio.monitorDrum(instrument, articulation, velocity),
@@ -46577,7 +46583,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     },
     startAudio: (options, frame, done, handoff) => audio.start(options, frame, done, handoff),
     setAudioTempo: (bpm) => audio.setTempo(bpm),
-    currentAudioBeat: () => audio.activeRun ? Math.min(audio.activeRun.totalBeats, transportBeat(audio.activeRun)) : Number.NaN,
+    currentAudioBeat: () => audio.activeRun ? audibleBeat(audio.activeRun) : Number.NaN,
     settledAudioBeat: () => audio.lastBeat,
     audioOutputRunning: () => !!audio.raw && audio.raw.state === "running",
     stopAudio: () => audio.stop(),
