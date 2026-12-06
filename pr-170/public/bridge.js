@@ -45107,6 +45107,32 @@ var RudimentBridge = (() => {
   var pendingScoreFeedbackTask = 0;
   var selectedBars = /* @__PURE__ */ new Set();
   var scoreSelectionCallback = null;
+  var adaptiveFocusBar = null;
+  function applyAdaptiveFocusBar() {
+    const svg = scoreData.svg;
+    if (!svg) return;
+    if (adaptiveFocusBar === null) svg.removeAttribute("data-adaptive-focus-bar");
+    else svg.setAttribute("data-adaptive-focus-bar", String(adaptiveFocusBar));
+    for (const note of svg.querySelectorAll(".score-note")) {
+      note.classList.toggle("adaptive-focus-muted", adaptiveFocusBar !== null && Number(note.dataset.scoreBar) !== adaptiveFocusBar);
+    }
+    for (const label of svg.querySelectorAll(".score-measure-number")) {
+      label.classList.toggle("adaptive-focus-muted", adaptiveFocusBar !== null && Number(label.dataset.scoreBar) !== adaptiveFocusBar);
+    }
+    for (const area of svg.querySelectorAll(".score-bar-highlight")) {
+      const active = adaptiveFocusBar === Number(area.dataset.scoreBar);
+      area.classList.toggle("adaptive-focus-active", active);
+      if (active) area.setAttribute("aria-current", "true");
+      else area.removeAttribute("aria-current");
+    }
+  }
+  function setAdaptiveFocusBar(bar) {
+    const value = bar == null ? null : Number(bar);
+    const focus = value !== null && Number.isInteger(value) ? value : null;
+    if (focus === adaptiveFocusBar) return;
+    adaptiveFocusBar = focus;
+    applyAdaptiveFocusBar();
+  }
   function applySelectedBarRange() {
     if (!scoreData.svg) return;
     for (const label of scoreData.svg.querySelectorAll(".score-measure-number[data-score-bar]")) {
@@ -45621,6 +45647,7 @@ var RudimentBridge = (() => {
       scoreScrollContainer = element2;
     }
     applySelectedBarRange();
+    applyAdaptiveFocusBar();
     applyJudgements(previousJudgements);
     updateScore(previousBeat, null);
     if (focusBar !== null) svg?.querySelector(`.score-bar-highlight[data-score-bar="${focusBar}"]`)?.focus({ preventScroll: true });
@@ -46486,6 +46513,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     startCalibration: () => audio.calibration(),
     renderScore,
     setSelectedBars,
+    setAdaptiveFocusBar,
     bindScoreSelection,
     scrollScoreToBeat,
     updateScore,
