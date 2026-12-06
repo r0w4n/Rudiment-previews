@@ -43971,6 +43971,53 @@ var RudimentBridge = (() => {
     if (document.visibilityState === "hidden") practiceTime.stop();
   });
   window.addEventListener("pagehide", () => practiceTime.stop());
+  var wakeLock = {
+    handle: null,
+    generation: 0,
+    exerciseOpen: false,
+    supported: typeof navigator !== "undefined" && typeof navigator.wakeLock?.request === "function",
+    request() {
+      if (!this.supported || !this.exerciseOpen || this.handle) return;
+      if (document.visibilityState !== "visible") return;
+      const generation = ++this.generation;
+      let pending;
+      try {
+        pending = navigator.wakeLock.request("screen");
+      } catch {
+        pending = null;
+      }
+      if (!pending) return;
+      pending.then((handle) => {
+        if (generation !== this.generation || !this.exerciseOpen || this.handle) {
+          handle.release?.().catch(() => {
+          });
+          return;
+        }
+        this.handle = handle;
+        handle.addEventListener("release", () => {
+          this.handle = null;
+        }, { once: true });
+      }).catch(() => {
+      });
+    },
+    release() {
+      this.generation++;
+      const handle = this.handle;
+      this.handle = null;
+      if (handle) handle.release?.().catch(() => {
+      });
+    },
+    setActive(active) {
+      this.exerciseOpen = active;
+      if (active) this.request();
+      else this.release();
+    }
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") wakeLock.release();
+    else if (wakeLock.exerciseOpen) wakeLock.request();
+  });
+  window.addEventListener("pagehide", () => wakeLock.release());
   var clampVelocity = (velocity) => Math.max(1, Math.min(127, Number(velocity) || 1));
   var velocityGain = (velocity) => {
     const normalised = (clampVelocity(velocity) - 1) / 126;
@@ -45003,7 +45050,17 @@ var RudimentBridge = (() => {
         transport.clear(this.clickRepeatId);
         this.clickRepeatId = null;
       }
-      this.clickRepeatId = transport.scheduleRepeat((time) => scheduleClick(time), interval, transportPositionAtBeat(firstPracticeBeat, options.meter));
+      const firstStepTime = transportStart + transportSecondsAtBeat(firstPracticeBeat, this.activeRun.tempoSegments);
+      const firstStep = Math.round((offset + firstPracticeBeat - countBeats) * subdivision);
+      const firstStepBeat = firstStep / subdivision;
+      if (firstStepTime >= this.raw.currentTime - 1e-3 && firstStepBeat >= offset - 1e-6 && firstStepBeat < clickLimit - 1e-6) {
+        const clickPerformance = this.perfAt(firstStepTime);
+        if (this.clickLog.length >= 64) this.clickLog.shift();
+        this.clickLog.push({ performanceTime: clickPerformance, beat: firstStepBeat });
+        visualMetronome.schedule(clickPerformance, firstStepBeat, options.meter, subdivision, 6e4 / transport.bpm.getValueAtTime(firstStepTime));
+        if (options.metronome) this.click(firstStepTime, (firstStep % (options.meter * subdivision) + options.meter * subdivision) % (options.meter * subdivision) === 0, options.timbre);
+      }
+      this.clickRepeatId = transport.scheduleRepeat((time) => scheduleClick(time), interval, transportPositionAtBeat(firstPracticeBeat + 1 / subdivision, options.meter));
       if (!adopt) transport.start(transportStart);
       this.activeRun.transportStart = transportStart;
       this.activeRun.runPerformance = runPerformance;
@@ -46558,6 +46615,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     loadSessions: () => all("sessions"),
     clearHistory: () => practiceTime.clearHistory(),
     setPracticeActive: (active) => active ? practiceTime.start() : practiceTime.stop(),
+    setWakeLockActive: (active) => wakeLock.setActive(Boolean(active)),
     loadPracticeTime: () => practiceTime.read(),
     saveSettings: (value) => put("settings", { key: "app", value }),
     loadSettings: async () => (await (await dbPromise).get("settings", "app"))?.value || {},
