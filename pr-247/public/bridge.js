@@ -45050,7 +45050,17 @@ var RudimentBridge = (() => {
         transport.clear(this.clickRepeatId);
         this.clickRepeatId = null;
       }
-      this.clickRepeatId = transport.scheduleRepeat((time) => scheduleClick(time), interval, transportPositionAtBeat(firstPracticeBeat, options.meter));
+      const firstStepTime = transportStart + transportSecondsAtBeat(firstPracticeBeat, this.activeRun.tempoSegments);
+      const firstStep = Math.round((offset + firstPracticeBeat - countBeats) * subdivision);
+      const firstStepBeat = firstStep / subdivision;
+      if (firstStepTime >= this.raw.currentTime - 1e-3 && firstStepBeat >= offset - 1e-6 && firstStepBeat < clickLimit - 1e-6) {
+        const clickPerformance = this.perfAt(firstStepTime);
+        if (this.clickLog.length >= 64) this.clickLog.shift();
+        this.clickLog.push({ performanceTime: clickPerformance, beat: firstStepBeat });
+        visualMetronome.schedule(clickPerformance, firstStepBeat, options.meter, subdivision, 6e4 / transport.bpm.getValueAtTime(firstStepTime));
+        if (options.metronome) this.click(firstStepTime, (firstStep % (options.meter * subdivision) + options.meter * subdivision) % (options.meter * subdivision) === 0, options.timbre);
+      }
+      this.clickRepeatId = transport.scheduleRepeat((time) => scheduleClick(time), interval, transportPositionAtBeat(firstPracticeBeat + 1 / subdivision, options.meter));
       if (!adopt) transport.start(transportStart);
       this.activeRun.transportStart = transportStart;
       this.activeRun.runPerformance = runPerformance;
