@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#111513" />
+    <meta name="description" content="Notation-led rudiment practice for electronic drums" />
+    <title>Rudiment — deliberate drum practice</title>
+    <link rel="icon" href="public/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles-17ac699cf01c5ece.css" integrity="sha384-XtIpRzv3EOYz+OzyPaOFLXXHcbGIHPnvzH2+HjQz23tl+8lu1ljH7hYrxT+PSaP8"/>
+    
+    <script>
+      // Diagnostic-only redirect: hand the page over to the standalone
+      // animation demo before the app bundle loads. No effect otherwise.
+      if (new URLSearchParams(location.search).get('animation-demo') === '1')
+        location.replace('./public/animation-demo.html' + location.search);
+    </script>
+    <script src="public/bridge.js?v=20261203-1"></script>
+  <link rel="modulepreload" href="./rudiment-web-5511ea992eae06d2.js" crossorigin="anonymous" integrity="sha384-WtKIgmhH9ndpYVhe48mh6oY5R1KxZlE18bZHzN3e5xAp5gRFki/TPdH3oaEtIW90"><link rel="preload" href="./rudiment-web-445cfd5fde62a769_bg.wasm" crossorigin="anonymous" integrity="sha384-XN/xN3bOOlcZL0qy8ICpuL2Q4Fy4RSRg9ucMIbuS9LfxT+Fcw24sgqkq7WegZTnb" as="fetch" type="application/wasm"></head>
+  <body>
+<script type="module">
+import init, * as bindings from './rudiment-web-5511ea992eae06d2.js';
+const wasm = await init({ module_or_path: './rudiment-web-445cfd5fde62a769_bg.wasm' });
+
+
+window.wasmBindings = bindings;
+
+
+dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
+
+</script></body>
+</html>
