@@ -44437,6 +44437,7 @@ var RudimentBridge = (() => {
       delete root.dataset.step;
       delete root.dataset.pulse;
       delete root.dataset.scheduledAt;
+      root.classList.remove("active", "count-in");
       root.querySelectorAll(".visual-metronome-beats i").forEach((dot) => {
         dot.pulseAnimation?.cancel();
         dot.pulseAnimation = null;
