@@ -45290,6 +45290,9 @@ var RudimentBridge = (() => {
     flush();
     return groups.map((notes) => new Tuplet(notes, { numNotes: 3, notesOccupied: 2, bracketed: true }));
   }
+  var instrumentStaffKeys = { kick: "f/4", snare: "c/5", closed_hat: "g/5/x", open_hat: "g/5/x", pedal_hat: "g/5/x", ride: "f/5/x", crash: "a/5/x", tom: "d/5", tom1: "e/5", tom2: "d/5", tom3: "a/4", other_percussion: "c/5/x", unknown: "c/5/x" };
+  var instrumentMarkerLabels = { kick: "kick", snare: "snare", closed_hat: "closed hi-hat", open_hat: "open hi-hat", pedal_hat: "pedal hi-hat", ride: "ride", crash: "crash", tom: "tom", tom1: "high tom", tom2: "mid tom", tom3: "floor tom", other_percussion: "other percussion", unknown: "unknown percussion" };
+  var instrumentMarkerLabel = (instrument) => instrumentMarkerLabels[instrument] ?? "other percussion";
   function pitchForHit(hit) {
     const note = Number(hit.note), byNote = {
       35: "f/4",
@@ -45341,7 +45344,7 @@ var RudimentBridge = (() => {
       81: "a/5/x"
     };
     if (Number.isInteger(note) && byNote[note]) return byNote[note];
-    return { kick: "f/4", snare: "c/5", closed_hat: "g/5/x", open_hat: "g/5/x", pedal_hat: "g/5/x", ride: "f/5/x", crash: "a/5/x", tom: "d/5", tom1: "e/5", tom2: "d/5", tom3: "a/4", other_percussion: "c/5/x", unknown: "c/5/x" }[hit.instrument] ?? "c/5/x";
+    return instrumentStaffKeys[hit.instrument] ?? "c/5/x";
   }
   function instrumentForHit(hit) {
     if (!hit.instrument) throw new Error("Notation requires a classified instrument");
@@ -45786,7 +45789,7 @@ var RudimentBridge = (() => {
       noteByBeatInstrument.set(`${Number(meta.beat).toFixed(6)}|${instrumentForHit(meta.hit)}`, meta);
       notesByRow[meta.row]?.push(meta);
     }
-    scoreData = { notes: notesMeta, notesByRow, noteByExpectedId, noteByBeatInstrument, headYCache: /* @__PURE__ */ new WeakMap(), appliedExpectedJudgements: /* @__PURE__ */ new Map(), appliedUnmatchedMarkers: /* @__PURE__ */ new Map(), markerLayer: markers, paintedGroups: /* @__PURE__ */ new Set(), svg, playhead: line, playheadOverlay: overlay, totalBeats: barCount * metersPerBar, meter: metersPerBar, container: element2, bars: barLayouts, viewportWidth: width, viewportHeight, rowHeight: scoreRowHeight, maxScroll: Math.max(0, height - viewportHeight), cameraY: element2.scrollTop, preserveCameraBar: null, preserveViewportOnRewind: false, lastPlayheadRow: -1, lastPlayheadVisible: false, exercise, lastBeat: -Infinity, lastJudgements: [] };
+    scoreData = { notes: notesMeta, notesByRow, noteByExpectedId, noteByBeatInstrument, headYCache: /* @__PURE__ */ new WeakMap(), appliedExpectedJudgements: /* @__PURE__ */ new Map(), appliedUnmatchedMarkers: /* @__PURE__ */ new Map(), markerLayer: markers, staves, paintedGroups: /* @__PURE__ */ new Set(), svg, playhead: line, playheadOverlay: overlay, totalBeats: barCount * metersPerBar, meter: metersPerBar, container: element2, bars: barLayouts, viewportWidth: width, viewportHeight, rowHeight: scoreRowHeight, maxScroll: Math.max(0, height - viewportHeight), cameraY: element2.scrollTop, preserveCameraBar: null, preserveViewportOnRewind: false, lastPlayheadRow: -1, lastPlayheadVisible: false, exercise, lastBeat: -Infinity, lastJudgements: [] };
     playheadDebug.attachContainer(element2);
     if (scoreScrollContainer !== element2) {
       scoreScrollContainer?.removeEventListener("scroll", onScoreScroll);
@@ -46205,20 +46208,29 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
   function unmatchedMarkerKey(result) {
     return result.event_id ?? `${Number(result.actual_beat).toFixed(6)}|${result.judgement ?? ""}|${result.instrument ?? ""}`;
   }
+  function instrumentStaffY(instrument, row) {
+    const stave = scoreData.staves?.[row];
+    if (!stave) return null;
+    const key = instrumentStaffKeys[instrument];
+    if (!key) return null;
+    const props = VexFlow.keyProperties(key, "percussion");
+    return stave.getYForNote(props.line);
+  }
   function sameUnmatchedMarker(left, right) {
     if (left === right) return true;
     if (!left || !right) return false;
     return left.actual_beat === right.actual_beat && left.judgement === right.judgement && left.instrument === right.instrument && left.event_id === right.event_id;
   }
   function layoutUnmatchedMarker(circle, result) {
-    const position = positionAtBeat(result.actual_beat), nearest = nearestNoteInRow(position.row, result.actual_beat);
-    const y = noteHeadY(nearest, (position.y1 + position.y2) / 2);
+    const position = positionAtBeat(result.actual_beat), staveY = instrumentStaffY(result.instrument, position.row);
+    const y = staveY ?? noteHeadY(nearestNoteInRow(position.row, result.actual_beat), (position.y1 + position.y2) / 2);
     circle.setAttribute("cx", String(position.x));
     circle.setAttribute("cy", String(y));
     circle.dataset.beat = String(result.actual_beat);
     circle.dataset.systemRow = String(position.row);
     circle.dataset.judgement = result.judgement;
-    circle.setAttribute("aria-label", `Unmatched strike at beat ${Number(result.actual_beat).toFixed(2)}`);
+    circle.dataset.instrument = result.instrument ?? "";
+    circle.setAttribute("aria-label", `Unmatched ${instrumentMarkerLabel(result.instrument)} strike at beat ${Number(result.actual_beat).toFixed(2)}`);
   }
   function createUnmatchedMarker(result) {
     const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
