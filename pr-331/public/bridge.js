@@ -45188,10 +45188,12 @@ var RudimentBridge = (() => {
     // bumps a generation so an in-flight unlock can no longer schedule cues and
     // silences every still-scheduled calibration click.
     async calibration() {
-      await this.ensure();
-      await this.waitForMetronome("woodblock");
-      await this.waitForMetronome("crisp");
       const generation = this.calibrationGeneration ?? 0;
+      await this.ensure();
+      if ((this.calibrationGeneration ?? 0) !== generation) return [];
+      await this.waitForMetronome("woodblock");
+      if ((this.calibrationGeneration ?? 0) !== generation) return [];
+      await this.waitForMetronome("crisp");
       if ((this.calibrationGeneration ?? 0) !== generation) return [];
       const beatSeconds = 0.75, start2 = this.raw.currentTime + 0.6, cues = [], sink = /* @__PURE__ */ new Set();
       this.calibrationVoices = sink;
