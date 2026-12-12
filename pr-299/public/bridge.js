@@ -44220,9 +44220,12 @@ var RudimentBridge = (() => {
     popup.style.setProperty("--metronome-offset-y", "0px");
     popup.style.setProperty("--metronome-offset-x", "0px");
     const bounds = popup.getBoundingClientRect(), scale = bounds.width / popup.offsetWidth;
-    const offset = Math.max(8 - bounds.top, Math.min(0, window.innerHeight - 8 - bounds.bottom));
+    const compact = Number.isFinite(scale) && scale > 0 && window.innerHeight / scale <= 600;
+    popup.classList.toggle("metronome-compact", compact);
+    const fitted = compact ? popup.getBoundingClientRect() : bounds;
+    const offset = Math.max(8 - fitted.top, Math.min(0, window.innerHeight - 8 - fitted.bottom));
     popup.style.setProperty("--metronome-offset-y", `${offset / scale}px`);
-    const xOffset = Math.max(8 - bounds.left, Math.min(0, window.innerWidth - 8 - bounds.right));
+    const xOffset = Math.max(8 - fitted.left, Math.min(0, window.innerWidth - 8 - fitted.right));
     popup.style.setProperty("--metronome-offset-x", `${xOffset / scale}px`);
   }
   var metronomePopoverObserver;
