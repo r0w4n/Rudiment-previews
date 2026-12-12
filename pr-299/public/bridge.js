@@ -43874,6 +43874,37 @@ var RudimentBridge = (() => {
       if (!db.objectStoreNames.contains("profiles")) db.createObjectStore("profiles", { keyPath: "id" });
     }
   });
+  var settingsWrites = Promise.resolve();
+  function queueSettingsWrite(task) {
+    const write = settingsWrites.then(task, task);
+    settingsWrites = write.catch(() => {
+    });
+    return write;
+  }
+  function writeSettings(mutate) {
+    return queueSettingsWrite(async () => {
+      const db = await dbPromise, tx = db.transaction("settings", "readwrite");
+      try {
+        await mutate(tx.store);
+      } catch (error) {
+        try {
+          tx.abort();
+        } catch {
+        }
+        await tx.done.catch(() => {
+        });
+        throw error;
+      }
+      await tx.done;
+    });
+  }
+  function saveSettings(value) {
+    return writeSettings((store) => store.put({ key: "app", value }));
+  }
+  async function loadSettings() {
+    const db = await dbPromise;
+    return (await db.get("settings", "app"))?.value || {};
+  }
   var midiLoadGeneration = 0;
   async function loadSavedImport(hash) {
     const generation = ++midiLoadGeneration;
@@ -43888,22 +43919,20 @@ var RudimentBridge = (() => {
     }
   }
   async function saveLastImport(hash) {
-    const db = await dbPromise, tx = db.transaction("settings", "readwrite"), current = await tx.store.get("app");
-    await tx.store.put({ key: "app", value: { ...current?.value || {}, lastImportHash: hash || null } });
-    await tx.done;
+    return writeSettings(async (store) => {
+      const current = await store.get("app");
+      await store.put({ key: "app", value: { ...current?.value || {}, lastImportHash: hash || null } });
+    });
   }
   async function loadFavourites() {
     const db = await dbPromise, tx = db.transaction("settings", "readonly"), saved = await tx.store.get("favourites");
     return saved?.value || { builtin: [], personal: [] };
   }
   async function saveFavourites(value) {
-    const db = await dbPromise, tx = db.transaction("settings", "readwrite");
-    await tx.store.put({ key: "favourites", value });
-    await tx.done;
+    return writeSettings((store) => store.put({ key: "favourites", value }));
   }
   var put = async (store, value) => (await dbPromise).put(store, value);
   var all = async (store) => (await dbPromise).getAll(store);
-  var clear = async (store) => (await dbPromise).clear(store);
   var practiceTime = {
     since: null,
     timer: null,
@@ -46706,13 +46735,17 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     setPracticeActive: (active) => active ? practiceTime.start() : practiceTime.stop(),
     setWakeLockActive: (active) => wakeLock.setActive(Boolean(active)),
     loadPracticeTime: () => practiceTime.read(),
-    saveSettings: (value) => put("settings", { key: "app", value }),
-    loadSettings: async () => (await (await dbPromise).get("settings", "app"))?.value || {},
+    saveSettings,
+    loadSettings,
     saveProfile: (profile) => put("profiles", profile),
     loadProfiles: () => all("profiles"),
     resetLocalSetup: async () => {
-      await (await dbPromise).delete("settings", "app");
-      await clear("profiles");
+      await queueSettingsWrite(async () => {
+        const db = await dbPromise, tx = db.transaction(["settings", "profiles"], "readwrite");
+        await tx.objectStore("settings").delete("app");
+        await tx.objectStore("profiles").clear();
+        await tx.done;
+      });
       localStorage.removeItem(MIDI_INPUT_ID_KEY);
       localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY);
       localStorage.removeItem("rudiment-onboarding-skipped");
