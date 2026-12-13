@@ -46041,7 +46041,14 @@ var RudimentBridge = (() => {
         green_output_source: projected ? projection.source === "correlated" ? 1 : 0 : Number.NaN,
         green_output_residual_ms: projected ? projection.residualMs : Number.NaN,
         callback_sample_x: callbackX,
-        callback_sample_error: Number.isFinite(greenX) && Number.isFinite(callbackX) ? greenX - callbackX : Number.NaN
+        callback_sample_error: Number.isFinite(greenX) && Number.isFinite(callbackX) ? greenX - callbackX : Number.NaN,
+        // Beat-coordinate columns for the presentation-consistency analysis
+        // (issue 382): the production playhead's rendered beat, this reference
+        // projection's beat and the independent authoritative transport, all in
+        // the same display coordinate. Diagnostic only.
+        green_beat: green?.classList.contains("visible") ? Number(green.dataset.beat) : Number.NaN,
+        blue_beat: rendered.visible ? beat : Number.NaN,
+        transport_beat: audio.activeRun ? this.displayBeat(audibleBeat(audio.activeRun)) : Number.NaN
       };
       this.frames.push(sample);
       this.lastFrame = sample;
@@ -46058,10 +46065,12 @@ var RudimentBridge = (() => {
       this.lastFrame = null;
     },
     snapshot() {
-      return { enabled: this.enabled, running: Boolean(this.run), frames: this.frames.map((frame) => ({ ...frame })) };
+      const run = this.run, options = run?.options;
+      const loopBeats = options ? Math.max(1e-3, Number(options.displayRangeBeats) || options.exerciseBeats) : null;
+      return { enabled: this.enabled, running: Boolean(run), loopBeats, frames: this.frames.map((frame) => ({ ...frame })) };
     },
     csv() {
-      const columns = ["run", "timestamp_ms", "elapsed_ms", "frame_interval_ms", "green_x", "blue_x", "green_increment", "blue_increment", "position_error", "green_row", "blue_row", "green_projection_ms", "green_callback_delay_ms", "green_output_source", "green_output_residual_ms", "callback_sample_x", "callback_sample_error"];
+      const columns = ["run", "timestamp_ms", "elapsed_ms", "frame_interval_ms", "green_x", "blue_x", "green_increment", "blue_increment", "position_error", "green_row", "blue_row", "green_projection_ms", "green_callback_delay_ms", "green_output_source", "green_output_residual_ms", "callback_sample_x", "callback_sample_error", "green_beat", "blue_beat", "transport_beat"];
       const value = (item) => Number.isFinite(item) ? String(item) : "";
       return `${columns.join(",")}
 ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(",")).join("\n")}
@@ -46743,7 +46752,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     },
     startAudio: (options, frame, done, handoff) => audio.start(options, frame, done, handoff),
     setAudioTempo: (bpm) => audio.setTempo(bpm),
-    currentAudioBeat: () => audio.activeRun ? audibleBeat(audio.activeRun) : Number.NaN,
+    currentAudioBeat: (now2) => audio.activeRun ? audibleBeat(audio.activeRun, now2) : Number.NaN,
     settledAudioBeat: () => audio.lastBeat,
     audioOutputRunning: () => !!audio.raw && audio.raw.state === "running",
     stopAudio: () => audio.stop(),
