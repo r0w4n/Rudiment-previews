@@ -45203,6 +45203,12 @@ var RudimentBridge = (() => {
       if ((this.calibrationGeneration ?? 0) !== generation) return [];
       await this.waitForMetronome("crisp");
       if ((this.calibrationGeneration ?? 0) !== generation) return [];
+      for (let attempt = 0; attempt < 30; attempt++) {
+        this.outputTime(performance.now());
+        if (this.lastOutputSource === "correlated" || (this.outputContext?.outputLatency ?? 0) > 0) break;
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        if ((this.calibrationGeneration ?? 0) !== generation) return [];
+      }
       const beatSeconds = 0.75, start2 = this.raw.currentTime + 0.6, cues = [], sink = /* @__PURE__ */ new Set();
       this.calibrationVoices = sink;
       for (let i = 0; i < 16; i++) {
