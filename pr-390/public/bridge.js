@@ -46817,7 +46817,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     },
     startAudio: (options, frame, done, handoff) => audio.start(options, frame, done, handoff),
     setAudioTempo: (bpm) => audio.setTempo(bpm),
-    currentAudioBeat: () => audio.activeRun ? audibleBeat(audio.activeRun) : Number.NaN,
+    currentAudioBeat: (now2) => audio.activeRun ? audibleBeat(audio.activeRun, now2) : Number.NaN,
     settledAudioBeat: () => audio.lastBeat,
     audioOutputRunning: () => !!audio.raw && audio.raw.state === "running",
     stopAudio: () => audio.stop(),
