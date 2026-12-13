@@ -43843,9 +43843,31 @@ var RudimentBridge = (() => {
     };
   }
 
+  // web/js/session-history.mjs
+  var OBSERVED_HIT_BYTES = 525;
+  var RESULT_NOTE_BYTES = 377;
+  function estimateDetailBytes(record) {
+    const observed = record?.observed?.length ?? 0;
+    const results = record?.summary?.results?.length ?? 0;
+    return observed * OBSERVED_HIT_BYTES + results * RESULT_NOTE_BYTES;
+  }
+  function splitSessionRecord(record) {
+    const { observed = [], summary = {}, ...metadata } = record;
+    const { results = [], ...summaryAggregates } = summary;
+    return {
+      session: { ...metadata, observed: [], summary: { ...summaryAggregates, results: [] } },
+      detail: { id: record.id, observed, results }
+    };
+  }
+  function joinSessionRecord(session, detail) {
+    const observed = detail?.observed ?? session.observed ?? [];
+    const results = detail?.results ?? session.summary?.results ?? [];
+    return { ...session, observed, summary: { ...session.summary, results } };
+  }
+
   // web/js/bridge.js
   var DB_NAME = "rudiment";
-  var DB_VERSION = 2;
+  var DB_VERSION = 3;
   var STICKING_PLACEMENT = AnnotationVerticalJustify.BOTTOM;
   var SYSTEM_MARK_BASELINE_CLEARANCE = 24;
   var bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
@@ -43869,6 +43891,7 @@ var RudimentBridge = (() => {
   var dbPromise = openDB(DB_NAME, DB_VERSION, {
     upgrade(db) {
       if (!db.objectStoreNames.contains("sessions")) db.createObjectStore("sessions", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("sessionDetails")) db.createObjectStore("sessionDetails", { keyPath: "id" });
       if (!db.objectStoreNames.contains("settings")) db.createObjectStore("settings", { keyPath: "key" });
       if (!db.objectStoreNames.contains("imports")) db.createObjectStore("imports", { keyPath: "hash" });
       if (!db.objectStoreNames.contains("profiles")) db.createObjectStore("profiles", { keyPath: "id" });
@@ -43933,6 +43956,47 @@ var RudimentBridge = (() => {
   }
   var put = async (store, value) => (await dbPromise).put(store, value);
   var all = async (store) => (await dbPromise).getAll(store);
+  var sessionStores = ["sessions", "sessionDetails"];
+  async function saveSession(record) {
+    const { session, detail } = splitSessionRecord(record);
+    const db = await dbPromise, tx = db.transaction(sessionStores, "readwrite");
+    await tx.objectStore("sessions").put(session);
+    await tx.objectStore("sessionDetails").put(detail);
+    await tx.done;
+  }
+  async function loadSessionDetail(id) {
+    const db = await dbPromise;
+    return db.get("sessionDetails", id);
+  }
+  var sessionLoadStats = { pages: 0, records: 0, peakRecords: 0, detailBytes: 0, peakDetailBytes: 0, finished: false };
+  async function loadSessionPage(afterId, limit) {
+    const db = await dbPromise, tx = db.transaction("sessions", "readonly");
+    const range2 = afterId == null ? void 0 : IDBKeyRange.lowerBound(afterId, true);
+    const page = [];
+    let cursor = await tx.store.openCursor(range2);
+    while (cursor && page.length < limit) {
+      page.push(cursor.value);
+      cursor = await cursor.continue();
+    }
+    await tx.done;
+    const detailBytes = page.reduce((sum, record) => sum + estimateDetailBytes(record), 0);
+    sessionLoadStats.pages += 1;
+    sessionLoadStats.records += page.length;
+    sessionLoadStats.peakRecords = Math.max(sessionLoadStats.peakRecords, page.length);
+    sessionLoadStats.detailBytes += detailBytes;
+    sessionLoadStats.peakDetailBytes = Math.max(sessionLoadStats.peakDetailBytes, detailBytes);
+    if (page.length < limit) sessionLoadStats.finished = true;
+    return page;
+  }
+  async function exportHistory() {
+    const db = await dbPromise, tx = db.transaction(sessionStores, "readonly");
+    const sessions = await tx.objectStore("sessions").getAll();
+    const details = await tx.objectStore("sessionDetails").getAll();
+    await tx.done;
+    const byId = new Map(details.map((detail) => [detail.id, detail]));
+    const records = sessions.map((session) => joinSessionRecord(session, byId.get(session.id)));
+    downloadJson(JSON.stringify(records, null, 2), "rudiment-history.json");
+  }
   var practiceTime = {
     since: null,
     timer: null,
@@ -43989,8 +44053,9 @@ var RudimentBridge = (() => {
       this.stop();
       await this.writes;
       if (this.error) throw this.error;
-      const db = await dbPromise, tx = db.transaction(["sessions", "settings"], "readwrite");
+      const db = await dbPromise, tx = db.transaction(["sessions", "sessionDetails", "settings"], "readwrite");
       await tx.objectStore("sessions").clear();
+      await tx.objectStore("sessionDetails").clear();
       await tx.objectStore("settings").delete("practiceTime");
       await tx.done;
     }
@@ -46788,8 +46853,11 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     resetDiagnostics: () => resetDiagnostics(),
     bridgeBuild: () => BRIDGE_BUILD,
     playheadHudSnapshot: () => playheadHud.snapshot(),
-    saveSession: (record) => put("sessions", record),
+    saveSession,
     loadSessions: () => all("sessions"),
+    loadSessionPage,
+    sessionLoadStats: () => ({ ...sessionLoadStats }),
+    loadSessionDetail,
     clearHistory: () => practiceTime.clearHistory(),
     setPracticeActive: (active) => active ? practiceTime.start() : practiceTime.stop(),
     setWakeLockActive: (active) => wakeLock.setActive(Boolean(active)),
@@ -46823,7 +46891,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     saveLastImport,
     loadFavourites,
     saveFavourites,
-    exportHistory: async () => downloadJson(JSON.stringify(await all("sessions"), null, 2), "rudiment-history.json")
+    exportHistory
   };
 })();
 /*! Bundled license information:
