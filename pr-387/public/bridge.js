@@ -44983,7 +44983,10 @@ var RudimentBridge = (() => {
       const rawBeat = run.offset + elapsed - run.countBeats, exerciseBeat = Math.max(run.offset, rawBeat);
       const value = tempoAtBeat(exerciseBeat, run.tempoMap, run.sourceBpm) * run.tempoScale;
       transport.bpm.setValueAtTime(value, now());
-      if (rawBeat < 0) run.runPerformance = performance.now() + -rawBeat * 6e4 / value;
+      if (rawBeat < 0) {
+        run.runPerformance = performance.now() + -rawBeat * 6e4 / value;
+        run.originProvisional = false;
+      }
       playheadDebug.setTempo(requested);
       return true;
     },
@@ -45009,7 +45012,7 @@ var RudimentBridge = (() => {
       if (generation !== this.generation) return { cancelled: true, state: this.state };
       const transport = getTransport(), tempoMap = (options.tempoMap || []).slice().sort((a, b) => a.beat - b.beat), sourceBpm = options.sourceBpm || options.bpm, tempoScale = options.bpm / sourceBpm, offset = options.offsetBeat || 0, initialBpm = tempoAtBeat(offset, tempoMap, sourceBpm) * tempoScale;
       let countBeats = Math.max(0, Number.isFinite(Number(options.countInBeats)) ? Number(options.countInBeats) : Number(options.countInBars || 0) * options.meter);
-      let transportStart = null, runPerformance = null;
+      let transportStart = null, runPerformance = null, originAudioTime = null, originProvisional = false;
       if (adopt) {
         countBeats = adopt.boundaryBeats;
         transportStart = adopt.transportStart;
@@ -45019,14 +45022,19 @@ var RudimentBridge = (() => {
       const remaining = Math.max(0, options.totalBeats - offset), scoringTailBeats = Math.max(0, Number(options.scoringTailBeats) || 0);
       const countInSeconds = countBeats * 60 / initialBpm, subdivision = Math.max(1, options.subdivision || 1), interval = `${4 * subdivision}n`;
       const referenceNotes = (options.referenceNotes || []).filter((note) => Number.isFinite(Number(note.beat)) && Number(note.beat) >= offset - 1e-6 && Number(note.beat) < options.totalBeats - 1e-6 && Number(note.velocity) > 0);
-      this.activeRun = { tempoMap, sourceBpm, tempoScale, offset, countBeats, totalBeats: options.totalBeats, runPerformance: 0, referenceNoteCount: referenceNotes.length, metronome: options.metronome, timbre: options.timbre, boundaryBeats: countBeats + remaining, boundaryPerf: 0, superseded: false, handoffFired: false, handoffMarginBeats: 0, adoptTail: 0, tempoSegments: [] };
+      this.activeRun = { tempoMap, sourceBpm, tempoScale, offset, countBeats, totalBeats: options.totalBeats, runPerformance: 0, referenceNoteCount: referenceNotes.length, metronome: options.metronome, timbre: options.timbre, boundaryBeats: countBeats + remaining, boundaryPerf: 0, superseded: false, handoffFired: false, handoffMarginBeats: 0, adoptTail: 0, tempoSegments: [], originAudioTime: null, originProvisional: false, originSource: adopt ? "adopted" : null, adopted: Boolean(adopt), originCorrectionMs: 0, originCorrectionResidualMs: Number.NaN };
       if (adopt) this.activeRun.adoptTail = Math.max(0, previousRun.totalBeats - previousRun.offset);
       transport.timeSignature = options.meter;
       if (!adopt) {
         const clock = getContext();
         transportStart = options.immediate ? Math.max(this.raw.currentTime + clock.updateInterval, this.outputTime(performance.now()) + clock.lookAhead) : now();
-        runPerformance = this.perfAt(transportStart + countInSeconds);
+        originAudioTime = transportStart + countInSeconds;
+        runPerformance = this.perfAt(originAudioTime);
+        originProvisional = this.lastOutputSource !== "correlated" && !(this.outputContext?.outputLatency > 0);
         transport.bpm.value = initialBpm;
+        this.activeRun.originAudioTime = originAudioTime;
+        this.activeRun.originProvisional = originProvisional;
+        this.activeRun.originSource = originProvisional ? "fallback" : "correlated";
       }
       this.activeRun.tempoSegments = adopt ? previousRun.tempoSegments.concat([{ beat: adopt.boundaryBeats, bpm: initialBpm }]) : [{ beat: 0, bpm: initialBpm }];
       const boundaryAudioTime = transportStart + transportSecondsAtBeat(this.activeRun.boundaryBeats, this.activeRun.tempoSegments);
@@ -45118,7 +45126,7 @@ var RudimentBridge = (() => {
       const run = this.activeRun;
       const displayBeatOf = (value) => adopt && value < 0 ? options.totalBeats + value : value;
       updateScore(scoreBeatForDisplay(Math.min(displayBeatOf(initialBeat), options.totalBeats - 1e-6), offset, options));
-      onFrame(initialBeat, performance.now(), runPerformance);
+      onFrame(initialBeat, performance.now(), runPerformance, 0);
       if (presentation.isActive()) presentation.position(displayBeatOf(initialBeat), transport.bpm.value);
       if (adopt && previousRun) previousRun.superseded = true;
       let lastStateFrame = -Infinity;
@@ -45128,6 +45136,19 @@ var RudimentBridge = (() => {
         if (run.superseded) return;
         const now2 = performance.now();
         const elapsedBeats = elapsedTransportBeats(run, now2);
+        let originCorrection = 0;
+        if (run.originProvisional && this.lastOutputSource === "correlated") {
+          run.originProvisional = false;
+          const corrected = this.perfAt(run.originAudioTime), delta = corrected - run.runPerformance;
+          if (Number.isFinite(delta) && Math.abs(delta) > 0.5 && Math.abs(delta) <= 250) {
+            run.runPerformance += delta;
+            run.boundaryPerf += delta;
+            run.originCorrectionMs = delta;
+            run.originCorrectionResidualMs = this.lastOutputResidualMs;
+            originCorrection = delta;
+            playheadDebug.reconcileOrigin(delta);
+          }
+        }
         const projectedMs = Number.isFinite(frameTimestamp) && now2 - frameTimestamp <= FRAME_DISPATCH_TOLERANCE_MS ? frameTimestamp : now2;
         const projectedBeats = elapsedTransportBeats(run, projectedMs);
         const frameInterval = now2 - lastAnimationFrame;
@@ -45158,15 +45179,21 @@ var RudimentBridge = (() => {
         updateScore(scoreBeat, void 0, true);
         if (presentation.isActive()) presentation.position(displayBeat, transport.bpm.value);
         visualMetronome.render(Math.min(displayBeat, options.totalBeats - 1e-6), options.meter, subdivision, now2);
-        if (diagnostics.stateTick && (now2 - lastStateFrame >= 32 || beat >= options.totalBeats)) {
+        if (diagnostics.stateTick && (now2 - lastStateFrame >= 32 || beat >= options.totalBeats || originCorrection !== 0)) {
           lastStateFrame = now2;
           const tickBeat = beat, tickNow = now2, tickStart = run.runPerformance ?? runPerformance;
-          deferTick(() => {
-            if (generation !== this.generation) return;
+          if (originCorrection !== 0) {
             const started = performance.now();
-            onFrame(tickBeat, tickNow, tickStart);
+            onFrame(tickBeat, tickNow, tickStart, originCorrection);
             recordTickDuration(performance.now() - started);
-          });
+          } else {
+            deferTick(() => {
+              if (generation !== this.generation) return;
+              const started = performance.now();
+              onFrame(tickBeat, tickNow, tickStart, 0);
+              recordTickDuration(performance.now() - started);
+            });
+          }
         }
         if (options.continuationCandidate && onHandoff && !run.handoffFired && elapsedBeats >= countBeats + remaining - run.handoffMarginBeats && elapsedBeats < countBeats + remaining) {
           run.handoffFired = true;
@@ -45937,6 +45964,13 @@ var RudimentBridge = (() => {
       this.run.basePerformance = now2;
       this.run.tempoScale = bpm / this.run.sourceBpm;
     },
+    // The scoring origin was reconciled with the output correlation: the
+    // reference's wall-clock integration must follow the same origin or it
+    // would manufacture a position error out of the correction (issue 347).
+    reconcileOrigin(deltaMs) {
+      if (!this.run || !Number.isFinite(deltaMs)) return;
+      this.run.basePerformance += deltaMs;
+    },
     beatAt(now2) {
       const run = this.run;
       if (!run) return Number.NaN;
@@ -46007,7 +46041,14 @@ var RudimentBridge = (() => {
         green_output_source: projected ? projection.source === "correlated" ? 1 : 0 : Number.NaN,
         green_output_residual_ms: projected ? projection.residualMs : Number.NaN,
         callback_sample_x: callbackX,
-        callback_sample_error: Number.isFinite(greenX) && Number.isFinite(callbackX) ? greenX - callbackX : Number.NaN
+        callback_sample_error: Number.isFinite(greenX) && Number.isFinite(callbackX) ? greenX - callbackX : Number.NaN,
+        // Beat-coordinate columns for the presentation-consistency analysis
+        // (issue 382): the production playhead's rendered beat, this reference
+        // projection's beat and the independent authoritative transport, all in
+        // the same display coordinate. Diagnostic only.
+        green_beat: green?.classList.contains("visible") ? Number(green.dataset.beat) : Number.NaN,
+        blue_beat: rendered.visible ? beat : Number.NaN,
+        transport_beat: audio.activeRun ? this.displayBeat(audibleBeat(audio.activeRun)) : Number.NaN
       };
       this.frames.push(sample);
       this.lastFrame = sample;
@@ -46024,10 +46065,12 @@ var RudimentBridge = (() => {
       this.lastFrame = null;
     },
     snapshot() {
-      return { enabled: this.enabled, running: Boolean(this.run), frames: this.frames.map((frame) => ({ ...frame })) };
+      const run = this.run, options = run?.options;
+      const loopBeats = options ? Math.max(1e-3, Number(options.displayRangeBeats) || options.exerciseBeats) : null;
+      return { enabled: this.enabled, running: Boolean(run), loopBeats, frames: this.frames.map((frame) => ({ ...frame })) };
     },
     csv() {
-      const columns = ["run", "timestamp_ms", "elapsed_ms", "frame_interval_ms", "green_x", "blue_x", "green_increment", "blue_increment", "position_error", "green_row", "blue_row", "green_projection_ms", "green_callback_delay_ms", "green_output_source", "green_output_residual_ms", "callback_sample_x", "callback_sample_error"];
+      const columns = ["run", "timestamp_ms", "elapsed_ms", "frame_interval_ms", "green_x", "blue_x", "green_increment", "blue_increment", "position_error", "green_row", "blue_row", "green_projection_ms", "green_callback_delay_ms", "green_output_source", "green_output_residual_ms", "callback_sample_x", "callback_sample_error", "green_beat", "blue_beat", "transport_beat"];
       const value = (item) => Number.isFinite(item) ? String(item) : "";
       return `${columns.join(",")}
 ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(",")).join("\n")}
@@ -46694,7 +46737,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     configuredMidiInputId: () => initiallyConfiguredMidiInputId,
     ensureAudio: () => audio.ensure(),
     audioState: () => audio.state,
-    audioDiagnostics: () => ({ state: audio.state, contextState: audio.raw?.state ?? "uninitialised", activeRun: Boolean(audio.activeRun), currentBeat: audio.activeRun ? audibleBeat(audio.activeRun) : audio.lastBeat, referenceNoteCount: audio.activeRun?.referenceNoteCount ?? 0, runMetronome: audio.activeRun?.metronome ?? false, runTimbre: audio.activeRun?.timbre ?? null, activeVoices: audio.voices.size, scheduledVoices: audio.scheduledVoices.size, openHatVoices: audio.openHatVoices.size, snareGain: audio.snareGain?.gain.value ?? 0, clickGain: audio.clickGain?.gain.value ?? 0, sampleLayers: audio.buffers.filter(Boolean).length, drumSampleCount: Object.values(audio.drumBuffers).filter((layers) => layers?.some(Boolean)).length, drumLayerCount: Object.values(audio.drumBuffers).reduce((sum, layers) => sum + (layers?.filter(Boolean).length ?? 0), 0), drumSampleErrors: { ...audio.drumSampleErrors }, drumStarts: { ...audio.drumStarts }, missingDrumSamples: [...unsupportedDrumSamples], metronomeSampleCount: Object.values(audio.metronomeBuffers).filter(Boolean).length, metronomeSampleNames: Object.keys(audio.metronomeBuffers), metronomeSampleErrors: { ...audio.metronomeSampleErrors }, sampleErrors: [...audio.sampleErrors], snareStarts: audio.snareStarts, lastSnareError: audio.lastSnareError, lastMetronomeError: audio.lastMetronomeError, transportBpm: getTransport().bpm.value, transportTicks: getTransport().ticks, continuationAdoptions: audio.continuationAdoptions, metronomeClickSchedule: audio.clickLog.map((entry) => ({ performanceTime: entry.performanceTime, beat: entry.beat })), referenceSchedule: audio.referenceLog.map((entry) => ({ performanceTime: entry.performanceTime, beat: entry.beat, instrument: entry.instrument })), layerPeaks: [...audio.layerPeaks], layerGains: [...audio.layerGains], velocityGains: Array.from({ length: 127 }, (_, index) => velocityGain(index + 1)), velocityLayers: Array.from({ length: 127 }, (_, index) => velocityLayers(index + 1)) }),
+    audioDiagnostics: () => ({ state: audio.state, contextState: audio.raw?.state ?? "uninitialised", activeRun: Boolean(audio.activeRun), currentBeat: audio.activeRun ? audibleBeat(audio.activeRun) : audio.lastBeat, referenceNoteCount: audio.activeRun?.referenceNoteCount ?? 0, runMetronome: audio.activeRun?.metronome ?? false, runTimbre: audio.activeRun?.timbre ?? null, activeVoices: audio.voices.size, scheduledVoices: audio.scheduledVoices.size, openHatVoices: audio.openHatVoices.size, snareGain: audio.snareGain?.gain.value ?? 0, clickGain: audio.clickGain?.gain.value ?? 0, sampleLayers: audio.buffers.filter(Boolean).length, drumSampleCount: Object.values(audio.drumBuffers).filter((layers) => layers?.some(Boolean)).length, drumLayerCount: Object.values(audio.drumBuffers).reduce((sum, layers) => sum + (layers?.filter(Boolean).length ?? 0), 0), drumSampleErrors: { ...audio.drumSampleErrors }, drumStarts: { ...audio.drumStarts }, missingDrumSamples: [...unsupportedDrumSamples], metronomeSampleCount: Object.values(audio.metronomeBuffers).filter(Boolean).length, metronomeSampleNames: Object.keys(audio.metronomeBuffers), metronomeSampleErrors: { ...audio.metronomeSampleErrors }, sampleErrors: [...audio.sampleErrors], snareStarts: audio.snareStarts, lastSnareError: audio.lastSnareError, lastMetronomeError: audio.lastMetronomeError, transportBpm: getTransport().bpm.value, transportTicks: getTransport().ticks, continuationAdoptions: audio.continuationAdoptions, originProvisional: audio.activeRun?.originProvisional ?? false, originSource: audio.activeRun?.originSource ?? null, originPerformanceMs: audio.activeRun?.runPerformance ?? null, originAudioTime: audio.activeRun?.originAudioTime ?? null, originCorrectionMs: audio.activeRun?.originCorrectionMs ?? 0, originCorrectionResidualMs: audio.activeRun?.originCorrectionResidualMs ?? null, metronomeClickSchedule: audio.clickLog.map((entry) => ({ performanceTime: entry.performanceTime, beat: entry.beat })), referenceSchedule: audio.referenceLog.map((entry) => ({ performanceTime: entry.performanceTime, beat: entry.beat, instrument: entry.instrument })), layerPeaks: [...audio.layerPeaks], layerGains: [...audio.layerGains], velocityGains: Array.from({ length: 127 }, (_, index) => velocityGain(index + 1)), velocityLayers: Array.from({ length: 127 }, (_, index) => velocityLayers(index + 1)) }),
     identifyMetronomeBuffer: (buffer) => Object.entries(audio.metronomeBuffers).find(([, sample]) => sample === buffer)?.[0] ?? null,
     playSnare: (velocity) => audio.monitorSnare(velocity),
     playDrum: (instrument, articulation, velocity) => audio.monitorDrum(instrument, articulation, velocity),
