@@ -43844,6 +43844,13 @@ var RudimentBridge = (() => {
   }
 
   // web/js/session-history.mjs
+  var OBSERVED_HIT_BYTES = 525;
+  var RESULT_NOTE_BYTES = 377;
+  function estimateDetailBytes(record) {
+    const observed = record?.observed?.length ?? 0;
+    const results = record?.summary?.results?.length ?? 0;
+    return observed * OBSERVED_HIT_BYTES + results * RESULT_NOTE_BYTES;
+  }
   function splitSessionRecord(record) {
     const { observed = [], summary = {}, ...metadata } = record;
     const { results = [], ...summaryAggregates } = summary;
@@ -43960,6 +43967,26 @@ var RudimentBridge = (() => {
   async function loadSessionDetail(id) {
     const db = await dbPromise;
     return db.get("sessionDetails", id);
+  }
+  var sessionLoadStats = { pages: 0, records: 0, peakRecords: 0, detailBytes: 0, peakDetailBytes: 0, finished: false };
+  async function loadSessionPage(afterId, limit) {
+    const db = await dbPromise, tx = db.transaction("sessions", "readonly");
+    const range2 = afterId == null ? void 0 : IDBKeyRange.lowerBound(afterId, true);
+    const page = [];
+    let cursor = await tx.store.openCursor(range2);
+    while (cursor && page.length < limit) {
+      page.push(cursor.value);
+      cursor = await cursor.continue();
+    }
+    await tx.done;
+    const detailBytes = page.reduce((sum, record) => sum + estimateDetailBytes(record), 0);
+    sessionLoadStats.pages += 1;
+    sessionLoadStats.records += page.length;
+    sessionLoadStats.peakRecords = Math.max(sessionLoadStats.peakRecords, page.length);
+    sessionLoadStats.detailBytes += detailBytes;
+    sessionLoadStats.peakDetailBytes = Math.max(sessionLoadStats.peakDetailBytes, detailBytes);
+    if (page.length < limit) sessionLoadStats.finished = true;
+    return page;
   }
   async function exportHistory() {
     const db = await dbPromise, tx = db.transaction(sessionStores, "readonly");
@@ -46828,6 +46855,8 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     playheadHudSnapshot: () => playheadHud.snapshot(),
     saveSession,
     loadSessions: () => all("sessions"),
+    loadSessionPage,
+    sessionLoadStats: () => ({ ...sessionLoadStats }),
     loadSessionDetail,
     clearHistory: () => practiceTime.clearHistory(),
     setPracticeActive: (active) => active ? practiceTime.start() : practiceTime.stop(),
