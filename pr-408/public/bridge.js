@@ -43865,6 +43865,13 @@ var RudimentBridge = (() => {
     return { ...session, observed, summary: { ...session.summary, results } };
   }
 
+  // web/js/count-in-origin.mjs
+  function countInOriginAudioTime({ changeTime, transportBeatsAtChange, countBeats, bpm }) {
+    const remaining = countBeats - transportBeatsAtChange;
+    if (!(remaining > 0) || !(bpm > 0)) return null;
+    return changeTime + remaining * 60 / bpm;
+  }
+
   // web/js/bridge.js
   var DB_NAME = "rudiment";
   var DB_VERSION = 3;
@@ -45047,9 +45054,10 @@ var RudimentBridge = (() => {
       const transport = getTransport(), elapsed = elapsedTransportBeats(run, performance.now());
       const rawBeat = run.offset + elapsed - run.countBeats, exerciseBeat = Math.max(run.offset, rawBeat);
       const value = tempoAtBeat(exerciseBeat, run.tempoMap, run.sourceBpm) * run.tempoScale;
-      transport.bpm.setValueAtTime(value, now());
-      if (rawBeat < 0) {
-        const originAudioTime = this.outputTime(performance.now()) + -rawBeat * 60 / value;
+      const changeTime = now();
+      const originAudioTime = rawBeat < 0 ? countInOriginAudioTime({ changeTime, transportBeatsAtChange: transport.getTicksAtTime(changeTime) / transport.PPQ, countBeats: run.countBeats, bpm: value }) : null;
+      transport.bpm.setValueAtTime(value, changeTime);
+      if (originAudioTime !== null) {
         run.originAudioTime = originAudioTime;
         run.runPerformance = this.perfAt(originAudioTime);
         if (this.lastOutputSource === "correlated") run.originProvisional = false;
