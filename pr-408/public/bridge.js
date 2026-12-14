@@ -43871,6 +43871,9 @@ var RudimentBridge = (() => {
     if (!(remaining > 0) || !(bpm > 0)) return null;
     return changeTime + remaining * 60 / bpm;
   }
+  function countInOriginNeedsReprojection({ elapsedBeats, countBeats, adopted }) {
+    return !adopted && countBeats > 0 && elapsedBeats < countBeats;
+  }
 
   // web/js/bridge.js
   var DB_NAME = "rudiment";
@@ -45055,7 +45058,7 @@ var RudimentBridge = (() => {
       const rawBeat = run.offset + elapsed - run.countBeats, exerciseBeat = Math.max(run.offset, rawBeat);
       const value = tempoAtBeat(exerciseBeat, run.tempoMap, run.sourceBpm) * run.tempoScale;
       const changeTime = now();
-      const originAudioTime = rawBeat < 0 ? countInOriginAudioTime({ changeTime, transportBeatsAtChange: transport.getTicksAtTime(changeTime) / transport.PPQ, countBeats: run.countBeats, bpm: value }) : null;
+      const originAudioTime = countInOriginNeedsReprojection({ elapsedBeats: elapsed, countBeats: run.countBeats, adopted: run.adopted }) ? countInOriginAudioTime({ changeTime, transportBeatsAtChange: transport.getTicksAtTime(changeTime) / transport.PPQ, countBeats: run.countBeats, bpm: value }) : null;
       transport.bpm.setValueAtTime(value, changeTime);
       if (originAudioTime !== null) {
         run.originAudioTime = originAudioTime;
