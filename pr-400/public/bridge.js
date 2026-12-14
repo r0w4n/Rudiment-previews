@@ -43952,7 +43952,11 @@ var RudimentBridge = (() => {
     if (list.length === 1) profiles.activeId = list[0].id;
     else if (!list.some((profile) => profile.id === profiles.activeId)) profiles.activeId = null;
   }
-  var personalLocalKey = (name) => profiles.multiUser && profiles.activeId ? `${PROFILE_DB_PREFIX}${profiles.activeId}:${name}` : name;
+  var personalLocalKey = (name) => {
+    if (!profiles.multiUser) return name;
+    if (profiles.activeId) return `${PROFILE_DB_PREFIX}${profiles.activeId}:${name}`;
+    return `${PROFILE_DB_PREFIX}pending:${name}`;
+  };
   var profileDbPromise = null;
   var profileDb = (id) => openDB(`${PROFILE_DB_PREFIX}${id}`, DB_VERSION, { upgrade: upgradeStores });
   profiles.ready = (async () => {
@@ -46937,14 +46941,35 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     if (value?.multiUser && list.length === 1) activeId = list[0].id;
     return { multiUser: Boolean(value?.multiUser), profiles: list.map(({ id, name }) => ({ id, name })), activeId: activeId || null, needsSelection: Boolean(value?.multiUser) && list.length > 1 && !activeId };
   }
+  async function flushPersonalState() {
+    try {
+      practiceTime.stop();
+    } catch {
+    }
+    try {
+      audio.stop();
+    } catch {
+    }
+    try {
+      await settingsWrites;
+    } catch {
+    }
+    try {
+      await practiceTime.writes;
+    } catch {
+    }
+  }
   function selectProfile(id) {
     const list = profiles.registry?.profiles || [];
     if (!list.some((profile) => profile.id === id)) return false;
-    writeSessionProfile(id);
-    location.reload();
+    flushPersonalState().then(() => {
+      writeSessionProfile(id);
+      location.reload();
+    });
     return true;
   }
-  function switchUser() {
+  async function switchUser() {
+    await flushPersonalState();
     writeSessionProfile(null);
     location.reload();
   }
@@ -46962,7 +46987,8 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     const db = await dbPromise;
     const id = newProfileId();
     const target = await profileDb(id);
-    for (const store of ["sessions", "sessionDetails", "imports"]) await copyStore(db, target, store);
+    const migratedStores = ["sessions", "sessionDetails", "imports"];
+    for (const store of migratedStores) await copyStore(db, target, store);
     const app = (await db.get("settings", "app"))?.value || {};
     const globalSettings = {}, personalSettings = {};
     for (const [key, value2] of Object.entries(app)) (GLOBAL_SETTING_KEYS.has(key) ? globalSettings : personalSettings)[key] = value2;
@@ -46972,18 +46998,28 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
       if (saved) await target.put("settings", saved);
     }
     target.close();
-    await db.put("settings", { key: "app", value: globalSettings });
+    const value = { version: 1, multiUser: true, profiles: [{ id, name }] };
+    const tx = db.transaction([...migratedStores, "settings"], "readwrite");
+    for (const store of migratedStores) await tx.objectStore(store).clear();
+    await tx.objectStore("settings").put({ key: "app", value: globalSettings });
+    for (const key of ["favourites", "practiceTime"]) await tx.objectStore("settings").delete(key);
+    await tx.objectStore("settings").put({ key: PROFILE_REGISTRY_KEY, value });
+    await tx.done;
+    profiles.registry = value;
+    profiles.multiUser = true;
+    writeProfileMirror(value);
+    profiles.activeId = id;
+    writeSessionProfile(id);
     try {
       for (const key of PERSONAL_LOCAL_KEYS) {
-        const value2 = localStorage.getItem(key);
-        if (value2 !== null) localStorage.setItem(`${PROFILE_DB_PREFIX}${id}:${key}`, value2);
+        const saved = localStorage.getItem(key);
+        if (saved !== null) {
+          localStorage.setItem(`${PROFILE_DB_PREFIX}${id}:${key}`, saved);
+          localStorage.removeItem(key);
+        }
       }
     } catch {
     }
-    const value = { version: 1, multiUser: true, profiles: [{ id, name }] };
-    await saveRegistry(value);
-    profiles.activeId = id;
-    writeSessionProfile(id);
     return value;
   }
   async function addProfile(name) {
@@ -47003,28 +47039,38 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     await saveRegistry(value);
     return value;
   }
+  function deleteProfileDatabase(name) {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error || new Error(`Could not delete ${name}.`));
+      request.onblocked = () => reject(new Error("Close Rudiment in other tabs, then delete the player again."));
+    });
+  }
   async function deleteProfile(id) {
     const current = await registry();
     if (!current?.multiUser) return null;
+    if (!current.profiles.some((profile) => profile.id === id)) return current;
+    if (current.profiles.length <= 1) throw new Error("The last player cannot be deleted.");
     const value = { ...current, profiles: current.profiles.filter((profile) => profile.id !== id) };
-    await saveRegistry(value);
-    if (profiles.activeId === id) {
-      if (profileDbPromise) {
-        try {
-          (await profileDbPromise).close();
-        } catch {
-        }
+    const wasActive = profiles.activeId === id;
+    if (wasActive && profileDbPromise) {
+      try {
+        (await profileDbPromise).close();
+      } catch {
       }
-      writeSessionProfile(null);
+      profileDbPromise = null;
     }
     try {
       for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);
     } catch {
     }
-    await new Promise((resolve) => {
-      const request = indexedDB.deleteDatabase(`${PROFILE_DB_PREFIX}${id}`);
-      request.onsuccess = request.onerror = request.onblocked = () => resolve();
-    });
+    await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`);
+    await saveRegistry(value);
+    if (wasActive) {
+      profiles.activeId = null;
+      writeSessionProfile(null);
+    }
     return value;
   }
   window.rudiment = {
