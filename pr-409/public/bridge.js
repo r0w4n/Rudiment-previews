@@ -46743,6 +46743,11 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     if (!midiFileCallback) return;
     return loadBundled(url, midiFileCallback, false, displayName, builtinId);
   }
+  async function fetchBundledMidi(url) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return new Uint8Array(await response.arrayBuffer());
+  }
   var dropController;
   var midiFileCallback;
   function bindDrop(callback, maxFileBytes) {
@@ -46853,6 +46858,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     chooseMidi,
     loadBundled,
     loadBundledFromLibrary,
+    fetchBundledMidi,
     bindDrop,
     trapDialogTab,
     performanceDiagnostics: () => performanceProfile.snapshot(),
