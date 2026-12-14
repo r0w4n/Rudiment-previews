@@ -21,7 +21,7 @@
 // next launch uses the completed release. Saved progress lives in
 // IndexedDB/localStorage, which cache cleanup never touches.
 
-const RELEASE = 'dbb31c6bff8e257159f3';
+const RELEASE = '7a437d9820f5fbfc0fa7';
 // `trunk serve` (development) leaves the placeholder: skip caching so a stale
 // development cache can never shadow the watched build. Production builds are
 // always stamped.
