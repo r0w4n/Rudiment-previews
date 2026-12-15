@@ -43961,7 +43961,7 @@ var RudimentBridge = (() => {
   var profileDb = (id) => openDB(`${PROFILE_DB_PREFIX}${id}`, DB_VERSION, { upgrade: upgradeStores });
   profiles.ready = (async () => {
     try {
-      const registry2 = (await (await dbPromise).get("settings", PROFILE_REGISTRY_KEY))?.value || null;
+      let registry2 = (await (await dbPromise).get("settings", PROFILE_REGISTRY_KEY))?.value || null;
       if (!registry2?.multiUser) {
         profiles.registry = null;
         profiles.multiUser = false;
@@ -43969,6 +43969,7 @@ var RudimentBridge = (() => {
         writeProfileMirror(null);
         return;
       }
+      registry2 = await reconcileProfileRegistry(registry2);
       profiles.registry = registry2;
       profiles.multiUser = true;
       writeProfileMirror(registry2);
@@ -43990,19 +43991,71 @@ var RudimentBridge = (() => {
       profiles.activeId = null;
     }
   })();
+  var PROFILE_DATA_LOCK = "rudiment-profile-data";
+  var profileTransitionGate = null;
+  var profileTransition = Promise.resolve();
+  function withProfileLock(mode, task) {
+    const locks = globalThis.navigator?.locks;
+    if (locks?.request) return locks.request(PROFILE_DATA_LOCK, { mode }, task);
+    return task();
+  }
+  function runProfileTransition(task) {
+    const run = profileTransition.then(task, task);
+    profileTransition = run.catch(() => {
+    });
+    return run;
+  }
+  function beginProfileTransitionGate() {
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    profileTransitionGate = gate;
+    return () => {
+      if (profileTransitionGate === gate) profileTransitionGate = null;
+      release();
+    };
+  }
+  var waitForProfileTransition = (gate) => gate ? gate : Promise.resolve();
+  var pendingPersonalWrites = /* @__PURE__ */ new Set();
+  var personalWriteErrors = [];
+  function trackPersonalWrite(promise) {
+    const tracked = Promise.resolve(promise).catch((error) => {
+      personalWriteErrors.push(error);
+    }).finally(() => pendingPersonalWrites.delete(tracked));
+    pendingPersonalWrites.add(tracked);
+    return promise;
+  }
+  async function settlePersonalWrites() {
+    while (pendingPersonalWrites.size) await Promise.all([...pendingPersonalWrites]);
+    const error = personalWriteErrors.shift();
+    personalWriteErrors.length = 0;
+    if (error) throw error;
+  }
   async function dataDb() {
     await profiles.ready;
     if (!profiles.multiUser) return dbPromise;
     if (!profiles.activeId || !profileDbPromise) return null;
     return profileDbPromise;
   }
-  async function withDataStore(store, mode, task) {
-    const promise = await dataDb();
-    if (!promise) return void 0;
-    const db = await promise, tx = db.transaction(store, mode);
-    const result = await task(tx.store);
-    await tx.done;
-    return result;
+  function withDataStore(store, mode, task) {
+    const gate = profileTransitionGate;
+    const run = async () => {
+      await waitForProfileTransition(gate);
+      const promise = await dataDb();
+      if (!promise) return void 0;
+      const db = await promise, tx = db.transaction(store, mode);
+      const result = await task(tx.store);
+      await tx.done;
+      return result;
+    };
+    if (mode !== "readwrite") return run();
+    return trackPersonalWrite(
+      (async () => {
+        await waitForProfileTransition(gate);
+        return withProfileLock("shared", run);
+      })()
+    );
   }
   var registry = async () => {
     await profiles.ready;
@@ -44046,14 +44099,18 @@ var RudimentBridge = (() => {
     await tx.done;
   }
   function saveSettings(value) {
-    return queueSettingsWrite(async () => {
+    const gate = profileTransitionGate;
+    return trackPersonalWrite(queueSettingsWrite(async () => {
+      await waitForProfileTransition(gate);
       await profiles.ready;
       const { global: global2, personal } = splitSettings(value);
-      await writeStore(dbPromise, "settings", (store) => store.put({ key: "app", value: global2 }));
-      if (personal && profiles.activeId && profileDbPromise) {
-        await writeStore(profileDbPromise, "settings", (store) => store.put({ key: "app", value: personal }));
-      }
-    });
+      await withProfileLock("shared", async () => {
+        await writeStore(dbPromise, "settings", (store) => store.put({ key: "app", value: global2 }));
+        if (personal && profiles.activeId && profileDbPromise) {
+          await writeStore(profileDbPromise, "settings", (store) => store.put({ key: "app", value: personal }));
+        }
+      });
+    }));
   }
   async function loadSettings() {
     await profiles.ready;
@@ -44076,11 +44133,17 @@ var RudimentBridge = (() => {
       if (generation === midiLoadGeneration) throw error;
     }
   }
-  async function saveLastImport(hash) {
-    return withDataStore("settings", "readwrite", async (store) => {
-      const current = await store.get("app");
-      await store.put({ key: "app", value: { ...current?.value || {}, lastImportHash: hash || null } });
-    });
+  function saveLastImport(hash) {
+    const gate = profileTransitionGate;
+    return trackPersonalWrite(queueSettingsWrite(async () => {
+      await waitForProfileTransition(gate);
+      const promise = await dataDb();
+      if (!promise) return;
+      const db = await promise, tx = db.transaction("settings", "readwrite");
+      const current = await tx.store.get("app");
+      await tx.store.put({ key: "app", value: { ...current?.value || {}, lastImportHash: hash || null } });
+      await tx.done;
+    }));
   }
   async function loadFavourites() {
     return (await withDataStore("settings", "readonly", (store) => store.get("favourites")))?.value || { builtin: [], personal: [] };
@@ -44091,14 +44154,20 @@ var RudimentBridge = (() => {
   var put = async (store, value) => withDataStore(store, "readwrite", (objectStore) => objectStore.put(value));
   var all = async (store) => await withDataStore(store, "readonly", (objectStore) => objectStore.getAll()) || [];
   var sessionStores = ["sessions", "sessionDetails"];
-  async function saveSession(record) {
+  function saveSession(record) {
     const { session, detail } = splitSessionRecord(record);
-    const promise = await dataDb();
-    if (!promise) return;
-    const db = await promise, tx = db.transaction(sessionStores, "readwrite");
-    await tx.objectStore("sessions").put(session);
-    await tx.objectStore("sessionDetails").put(detail);
-    await tx.done;
+    const gate = profileTransitionGate;
+    return trackPersonalWrite((async () => {
+      await waitForProfileTransition(gate);
+      return withProfileLock("shared", async () => {
+        const promise = await dataDb();
+        if (!promise) return;
+        const db = await promise, tx = db.transaction(sessionStores, "readwrite");
+        await tx.objectStore("sessions").put(session);
+        await tx.objectStore("sessionDetails").put(detail);
+        await tx.done;
+      });
+    })());
   }
   async function loadSessionDetail(id) {
     return withDataStore("sessionDetails", "readonly", (store) => store.get(id));
@@ -44148,7 +44217,7 @@ var RudimentBridge = (() => {
       this.pending += Math.max(0, now2 - this.since);
       this.since = now2;
       this.writes = this.writes.catch(() => {
-      }).then(async () => {
+      }).then(() => withProfileLock("shared", async () => {
         const increment = this.pending;
         if (!increment) return;
         const promise = await dataDb();
@@ -44160,7 +44229,7 @@ var RudimentBridge = (() => {
         await tx.done;
         this.pending -= increment;
         this.error = null;
-      }).catch((error) => {
+      })).catch((error) => {
         this.error = error;
       });
     },
@@ -46933,13 +47002,15 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
   function downloadJson(value, name) {
     downloadText(value, name, "application/json");
   }
-  async function loadProfileRegistry() {
-    await profiles.ready;
-    const value = await registry();
+  function registrySnapshot(value) {
     const list = value?.profiles || [];
     let activeId = profiles.activeId;
     if (value?.multiUser && list.length === 1) activeId = list[0].id;
     return { multiUser: Boolean(value?.multiUser), profiles: list.map(({ id, name }) => ({ id, name })), activeId: activeId || null, needsSelection: Boolean(value?.multiUser) && list.length > 1 && !activeId };
+  }
+  async function loadProfileRegistry() {
+    await profiles.ready;
+    return registrySnapshot(await registry());
   }
   async function flushPersonalState() {
     try {
@@ -46950,22 +47021,17 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
       audio.stop();
     } catch {
     }
-    try {
-      await settingsWrites;
-    } catch {
-    }
-    try {
-      await practiceTime.writes;
-    } catch {
-    }
+    await settingsWrites;
+    await practiceTime.writes;
+    if (practiceTime.error) throw practiceTime.error;
+    await settlePersonalWrites();
   }
-  function selectProfile(id) {
+  async function selectProfile(id) {
     const list = profiles.registry?.profiles || [];
     if (!list.some((profile) => profile.id === id)) return false;
-    flushPersonalState().then(() => {
-      writeSessionProfile(id);
-      location.reload();
-    });
+    await flushPersonalState();
+    writeSessionProfile(id);
+    location.reload();
     return true;
   }
   async function switchUser() {
@@ -46973,54 +47039,162 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     writeSessionProfile(null);
     location.reload();
   }
-  async function copyStore(source, target, store) {
-    const values = await source.getAll(store);
-    if (!values.length) return;
-    const tx = target.transaction(store, "readwrite");
-    for (const value of values) tx.store.put(value);
-    await tx.done;
-  }
-  async function enableMultiUser(name) {
-    await profiles.ready;
-    const existing = await registry();
-    if (existing?.multiUser) return existing;
-    const db = await dbPromise;
-    const id = newProfileId();
-    const target = await profileDb(id);
-    const migratedStores = ["sessions", "sessionDetails", "imports"];
-    for (const store of migratedStores) await copyStore(db, target, store);
-    const app = (await db.get("settings", "app"))?.value || {};
-    const globalSettings = {}, personalSettings = {};
-    for (const [key, value2] of Object.entries(app)) (GLOBAL_SETTING_KEYS.has(key) ? globalSettings : personalSettings)[key] = value2;
-    await target.put("settings", { key: "app", value: personalSettings });
-    for (const key of ["favourites", "practiceTime"]) {
-      const saved = await db.get("settings", key);
-      if (saved) await target.put("settings", saved);
-    }
-    target.close();
-    const value = { version: 1, multiUser: true, profiles: [{ id, name }] };
-    const tx = db.transaction([...migratedStores, "settings"], "readwrite");
-    for (const store of migratedStores) await tx.objectStore(store).clear();
-    await tx.objectStore("settings").put({ key: "app", value: globalSettings });
-    for (const key of ["favourites", "practiceTime"]) await tx.objectStore("settings").delete(key);
-    await tx.objectStore("settings").put({ key: PROFILE_REGISTRY_KEY, value });
-    await tx.done;
-    profiles.registry = value;
-    profiles.multiUser = true;
-    writeProfileMirror(value);
-    profiles.activeId = id;
-    writeSessionProfile(id);
-    try {
-      for (const key of PERSONAL_LOCAL_KEYS) {
-        const saved = localStorage.getItem(key);
-        if (saved !== null) {
-          localStorage.setItem(`${PROFILE_DB_PREFIX}${id}:${key}`, saved);
-          localStorage.removeItem(key);
+  function deleteProfileDatabase(name, onLateSuccess) {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name);
+      let blocked = false;
+      request.onerror = () => reject(request.error || new Error(`Could not delete ${name}.`));
+      request.onblocked = () => {
+        blocked = true;
+        reject(new Error("Close Rudiment in other tabs, then delete the player again."));
+      };
+      request.onsuccess = () => {
+        if (blocked) {
+          onLateSuccess?.();
+        } else {
+          resolve();
         }
+      };
+    });
+  }
+  async function finalizeDeletedProfile(id) {
+    try {
+      const current = await registry();
+      if (!current?.multiUser || !current.profiles.some((profile) => profile.id === id)) return;
+      await saveRegistry({ ...current, profiles: current.profiles.filter((profile) => profile.id !== id) });
+      if (profiles.activeId === id) {
+        profiles.activeId = null;
+        writeSessionProfile(null);
+      }
+      try {
+        for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);
+      } catch {
       }
     } catch {
     }
-    return value;
+  }
+  async function reconcileProfileRegistry(value) {
+    if (!value?.multiUser || !globalThis.indexedDB?.databases) return value;
+    let names;
+    try {
+      names = new Set((await indexedDB.databases()).map((database) => database.name));
+    } catch {
+      return value;
+    }
+    const kept = value.profiles.filter((profile) => names.has(`${PROFILE_DB_PREFIX}${profile.id}`));
+    if (kept.length === value.profiles.length || kept.length === 0) return value;
+    const next = { ...value, profiles: kept };
+    try {
+      const db = await dbPromise;
+      await db.put("settings", { key: PROFILE_REGISTRY_KEY, value: next });
+      for (const profile of value.profiles) {
+        if (kept.some((entry) => entry.id === profile.id)) continue;
+        for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${profile.id}:${key}`);
+      }
+    } catch {
+      return value;
+    }
+    return next;
+  }
+  async function copyStore(source, target, store) {
+    const values = await source.getAll(store);
+    if (values.length) {
+      const tx = target.transaction(store, "readwrite");
+      for (const value of values) tx.store.put(value);
+      await tx.done;
+    }
+    if (await target.count(store) < values.length) throw new Error(`Could not copy ${store}.`);
+    return values.length;
+  }
+  async function beginProfileHandover() {
+    try {
+      practiceTime.stop();
+    } catch {
+    }
+    try {
+      audio.stop();
+    } catch {
+    }
+    await settingsWrites;
+    await practiceTime.writes;
+    if (practiceTime.error) throw practiceTime.error;
+    const release = beginProfileTransitionGate();
+    await Promise.all([...pendingPersonalWrites]);
+    return release;
+  }
+  function enableMultiUser(name) {
+    return runProfileTransition(async () => {
+      await profiles.ready;
+      const existing = await registry();
+      if (existing?.multiUser) return registrySnapshot(existing);
+      const release = await beginProfileHandover();
+      try {
+        return await withProfileLock("exclusive", async () => {
+          const current = await registry();
+          if (current?.multiUser) return registrySnapshot(current);
+          const db = await dbPromise;
+          const id = newProfileId();
+          const target = await profileDb(id);
+          const migratedStores = ["sessions", "sessionDetails", "imports"];
+          let handedOver = false;
+          try {
+            for (const store of migratedStores) await copyStore(db, target, store);
+            const app = (await db.get("settings", "app"))?.value || {};
+            const globalSettings = {}, personalSettings = {};
+            for (const [key, value2] of Object.entries(app)) (GLOBAL_SETTING_KEYS.has(key) ? globalSettings : personalSettings)[key] = value2;
+            await target.put("settings", { key: "app", value: personalSettings });
+            for (const key of ["favourites", "practiceTime"]) {
+              const saved = await db.get("settings", key);
+              if (saved) await target.put("settings", saved);
+            }
+            const migratedLocal = [];
+            for (const key of PERSONAL_LOCAL_KEYS) {
+              const saved = localStorage.getItem(key);
+              if (saved === null) continue;
+              const migratedKey = `${PROFILE_DB_PREFIX}${id}:${key}`;
+              localStorage.setItem(migratedKey, saved);
+              if (localStorage.getItem(migratedKey) !== saved) throw new Error(`Could not migrate ${key}.`);
+              migratedLocal.push(key);
+            }
+            target.close();
+            const value = { version: 1, multiUser: true, profiles: [{ id, name }] };
+            const tx = db.transaction([...migratedStores, "settings"], "readwrite");
+            for (const store of migratedStores) await tx.objectStore(store).clear();
+            await tx.objectStore("settings").put({ key: "app", value: globalSettings });
+            for (const key of ["favourites", "practiceTime"]) await tx.objectStore("settings").delete(key);
+            await tx.objectStore("settings").put({ key: PROFILE_REGISTRY_KEY, value });
+            await tx.done;
+            handedOver = true;
+            profiles.registry = value;
+            profiles.multiUser = true;
+            writeProfileMirror(value);
+            profiles.activeId = id;
+            writeSessionProfile(id);
+            for (const key of migratedLocal) {
+              try {
+                localStorage.removeItem(key);
+              } catch {
+              }
+            }
+            return registrySnapshot(value);
+          } catch (error) {
+            try {
+              target.close();
+            } catch {
+            }
+            if (!handedOver) {
+              try {
+                await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`);
+              } catch {
+              }
+            }
+            throw error;
+          }
+        });
+      } finally {
+        release();
+      }
+    });
   }
   async function addProfile(name) {
     const current = await registry();
@@ -47028,50 +47202,64 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     const id = newProfileId();
     const db = await profileDb(id);
     db.close();
-    const value = { ...current, profiles: [...current.profiles, { id, name }] };
-    await saveRegistry(value);
-    return value;
+    await saveRegistry({ ...current, profiles: [...current.profiles, { id, name }] });
+    return loadProfileRegistry();
   }
   async function renameProfile(id, name) {
     const current = await registry();
     if (!current?.multiUser) return null;
-    const value = { ...current, profiles: current.profiles.map((profile) => profile.id === id ? { ...profile, name } : profile) };
-    await saveRegistry(value);
-    return value;
+    await saveRegistry({ ...current, profiles: current.profiles.map((profile) => profile.id === id ? { ...profile, name } : profile) });
+    return loadProfileRegistry();
   }
-  function deleteProfileDatabase(name) {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.deleteDatabase(name);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error || new Error(`Could not delete ${name}.`));
-      request.onblocked = () => reject(new Error("Close Rudiment in other tabs, then delete the player again."));
-    });
-  }
-  async function deleteProfile(id) {
-    const current = await registry();
-    if (!current?.multiUser) return null;
-    if (!current.profiles.some((profile) => profile.id === id)) return current;
-    if (current.profiles.length <= 1) throw new Error("The last player cannot be deleted.");
-    const value = { ...current, profiles: current.profiles.filter((profile) => profile.id !== id) };
-    const wasActive = profiles.activeId === id;
-    if (wasActive && profileDbPromise) {
+  function deleteProfile(id) {
+    return runProfileTransition(async () => {
+      const current = await registry();
+      if (!current?.multiUser || !current.profiles.some((profile) => profile.id === id)) return registrySnapshot(current);
+      if (current.profiles.length <= 1) throw new Error("The last player cannot be deleted.");
+      const release = await beginProfileHandover();
       try {
-        (await profileDbPromise).close();
-      } catch {
+        return await withProfileLock("exclusive", async () => {
+          const latest = await registry();
+          if (!latest?.multiUser || !latest.profiles.some((profile) => profile.id === id)) return registrySnapshot(latest);
+          if (latest.profiles.length <= 1) throw new Error("The last player cannot be deleted.");
+          const wasActive = profiles.activeId === id;
+          if (wasActive && profileDbPromise) {
+            try {
+              (await profileDbPromise).close();
+            } catch {
+            }
+            profileDbPromise = null;
+          }
+          try {
+            await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`, () => {
+              finalizeDeletedProfile(id);
+            });
+          } catch (error) {
+            if (wasActive) {
+              profileDbPromise = profileDb(id);
+              try {
+                await profileDbPromise;
+              } catch {
+                profileDbPromise = null;
+              }
+            }
+            throw error;
+          }
+          try {
+            for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);
+          } catch {
+          }
+          await saveRegistry({ ...latest, profiles: latest.profiles.filter((profile) => profile.id !== id) });
+          if (wasActive) {
+            profiles.activeId = null;
+            writeSessionProfile(null);
+          }
+          return loadProfileRegistry();
+        });
+      } finally {
+        release();
       }
-      profileDbPromise = null;
-    }
-    try {
-      for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);
-    } catch {
-    }
-    await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`);
-    await saveRegistry(value);
-    if (wasActive) {
-      profiles.activeId = null;
-      writeSessionProfile(null);
-    }
-    return value;
+    });
   }
   window.rudiment = {
     bindPresentationSnapshot: (provider) => presentation.bind(provider),
