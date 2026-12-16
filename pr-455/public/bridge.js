@@ -47004,9 +47004,8 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
   }
   function registrySnapshot(value) {
     const list = value?.profiles || [];
-    let activeId = profiles.activeId;
-    if (value?.multiUser && list.length === 1) activeId = list[0].id;
-    return { multiUser: Boolean(value?.multiUser), profiles: list.map(({ id, name }) => ({ id, name })), activeId: activeId || null, needsSelection: Boolean(value?.multiUser) && list.length > 1 && !activeId };
+    const activeId = profiles.activeId || null;
+    return { multiUser: Boolean(value?.multiUser), profiles: list.map(({ id, name }) => ({ id, name })), activeId, needsSelection: Boolean(value?.multiUser) && list.length > 1 && !activeId };
   }
   async function loadProfileRegistry() {
     await profiles.ready;
@@ -47249,10 +47248,21 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
             for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);
           } catch {
           }
-          await saveRegistry({ ...latest, profiles: latest.profiles.filter((profile) => profile.id !== id) });
+          const remaining = latest.profiles.filter((profile) => profile.id !== id);
+          await saveRegistry({ ...latest, profiles: remaining });
           if (wasActive) {
             profiles.activeId = null;
             writeSessionProfile(null);
+          }
+          if (!profiles.activeId && remaining.length === 1) {
+            try {
+              profiles.activeId = remaining[0].id;
+              profileDbPromise = profileDb(remaining[0].id);
+              await profileDbPromise;
+            } catch {
+              profiles.activeId = null;
+              profileDbPromise = null;
+            }
           }
           return loadProfileRegistry();
         });
