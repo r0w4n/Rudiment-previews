@@ -47254,16 +47254,6 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
             profiles.activeId = null;
             writeSessionProfile(null);
           }
-          if (!profiles.activeId && remaining.length === 1) {
-            try {
-              profiles.activeId = remaining[0].id;
-              profileDbPromise = profileDb(remaining[0].id);
-              await profileDbPromise;
-            } catch {
-              profiles.activeId = null;
-              profileDbPromise = null;
-            }
-          }
           return loadProfileRegistry();
         });
       } finally {
