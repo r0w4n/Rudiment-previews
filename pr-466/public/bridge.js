@@ -43963,6 +43963,122 @@ var RudimentBridge = (() => {
     return { schemaVersion, records: [...byId.values()] };
   }
 
+  // web/js/sync-event-log.mjs
+  var SYNC_EVENT_SCHEMA_VERSION = 1;
+  var SYNC_EVENT_RECORD_VERSION = 1;
+  var MAX_SYNC_EVENTS = 1e5;
+  var SYNC_EVENT_TYPES = Object.freeze([
+    "profile.created",
+    "profile.renamed",
+    "profile.deleted",
+    "session.completed",
+    "settings.changed",
+    "mastery.changed"
+  ]);
+  var compareText2 = (left, right) => left < right ? -1 : left > right ? 1 : 0;
+  function isSyncEventLog(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value) && Array.isArray(value.events);
+  }
+  function compareEvents(left, right) {
+    const lamport = (left?.lamport ?? 0) - (right?.lamport ?? 0);
+    if (lamport !== 0) return lamport;
+    const time = compareText2(String(left?.recordedAt ?? ""), String(right?.recordedAt ?? ""));
+    if (time !== 0) return time;
+    const device = compareText2(String(left?.deviceId ?? ""), String(right?.deviceId ?? ""));
+    if (device !== 0) return device;
+    return compareText2(String(left?.id ?? ""), String(right?.id ?? ""));
+  }
+  function compareSameId(left, right) {
+    if (left?.type === "session.completed" && right?.type === "session.completed") {
+      return compareSessionRecords(left.payload?.record, right.payload?.record);
+    }
+    const ordered = compareEvents(left, right);
+    return ordered !== 0 ? ordered : compareText2(stableStringify(left), stableStringify(right));
+  }
+  function mergeEventLog(...logs) {
+    const byId = /* @__PURE__ */ new Map();
+    for (const log3 of logs) {
+      for (const event of log3 ?? []) {
+        const existing = byId.get(event.id);
+        if (!existing) byId.set(event.id, event);
+        else if (compareSameId(existing, event) < 0) byId.set(event.id, event);
+      }
+    }
+    return [...byId.values()].sort(compareEvents);
+  }
+  function materializeEventLog(events) {
+    const profiles2 = /* @__PURE__ */ new Map();
+    const sessions = /* @__PURE__ */ new Map();
+    const settings = /* @__PURE__ */ new Map();
+    const mastery = /* @__PURE__ */ new Map();
+    for (const event of events ?? []) {
+      if (event.type === "session.completed") {
+        const record = event.payload?.record;
+        const existing = sessions.get(event.subject);
+        if (!existing || compareSessionRecords(existing, record) < 0) sessions.set(event.subject, record);
+      } else if (event.type.startsWith("profile.")) {
+        const existing = profiles2.get(event.subject);
+        if (!existing || compareEvents(existing, event) < 0) profiles2.set(event.subject, event);
+      } else if (event.type === "settings.changed") {
+        const existing = settings.get(event.subject);
+        if (!existing || compareEvents(existing, event) < 0) settings.set(event.subject, event);
+      } else if (event.type === "mastery.changed") {
+        const existing = mastery.get(event.subject);
+        if (!existing || compareEvents(existing, event) < 0) mastery.set(event.subject, event);
+      }
+    }
+    const latestValues = (map) => Object.fromEntries([...map.entries()].sort(([left], [right]) => compareText2(left, right)).map(([key, event]) => [key, event.payload?.value]));
+    return {
+      profiles: [...profiles2.values()].map((event) => ({ id: event.subject, name: event.payload?.name ?? "", deleted: event.type === "profile.deleted" })).sort((left, right) => compareText2(left.id, right.id)),
+      sessions: [...sessions.values()],
+      settings: latestValues(settings),
+      mastery: latestValues(mastery)
+    };
+  }
+  function validateEvent(event, index) {
+    const label = `Event ${index + 1}`;
+    if (!event || typeof event !== "object" || Array.isArray(event)) throw new Error(`${label} is not a sync event.`);
+    if (typeof event.id !== "string" || !event.id.trim()) throw new Error(`${label} has no id.`);
+    if (typeof event.type !== "string" || !event.type.trim()) throw new Error(`${label} has no type.`);
+    if (typeof event.subject !== "string" || !event.subject.trim()) throw new Error(`${label} has no subject.`);
+    if (typeof event.deviceId !== "string" || !event.deviceId.trim()) throw new Error(`${label} has no device id.`);
+    if (!Number.isInteger(event.lamport) || event.lamport < 0) throw new Error(`${label} has an invalid logical clock.`);
+    if (typeof event.recordedAt !== "string" || Number.isNaN(Date.parse(event.recordedAt))) {
+      throw new Error(`${label} has no valid recorded time.`);
+    }
+    if (!event.payload || typeof event.payload !== "object" || Array.isArray(event.payload)) {
+      throw new Error(`${label} has no payload.`);
+    }
+    const version2 = event.schemaVersion ?? 0;
+    if (!Number.isInteger(version2) || version2 < 1) throw new Error(`${label} has an invalid event schema version.`);
+    if (version2 > SYNC_EVENT_RECORD_VERSION) {
+      throw new Error(`${label} uses event format ${version2}, which this version of Rudiment does not understand. Update Rudiment and try again.`);
+    }
+  }
+  function parseSyncEventLog(input) {
+    let payload = input;
+    if (typeof input === "string") {
+      try {
+        payload = JSON.parse(input);
+      } catch {
+        throw new Error("This file is not valid JSON.");
+      }
+    }
+    if (!isSyncEventLog(payload)) throw new Error("This file does not contain a Rudiment sync log.");
+    const schemaVersion = payload.schemaVersion ?? SYNC_EVENT_SCHEMA_VERSION;
+    if (!Number.isInteger(schemaVersion) || schemaVersion < 1) {
+      throw new Error("This sync log has an invalid schema version.");
+    }
+    if (schemaVersion > SYNC_EVENT_SCHEMA_VERSION) {
+      throw new Error(`This sync log uses schema version ${schemaVersion}, which this version of Rudiment does not understand. Update Rudiment and try again.`);
+    }
+    if (payload.events.length > MAX_SYNC_EVENTS) {
+      throw new Error(`This sync log has too many events (${payload.events.length}).`);
+    }
+    payload.events.forEach(validateEvent);
+    return { schemaVersion, events: mergeEventLog(payload.events) };
+  }
+
   // web/js/bridge.js
   var DB_NAME = "rudiment";
   var DB_VERSION = 3;
@@ -44309,7 +44425,24 @@ var RudimentBridge = (() => {
     if (file.size > HISTORY_IMPORT_MAX_BYTES) {
       throw new Error(`History files larger than ${HISTORY_IMPORT_MAX_BYTES / 1024 / 1024} MB are not supported.`);
     }
-    const parsed = parseHistoryExport(await file.text());
+    const text = await file.text();
+    let payload;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new Error("This file is not valid JSON.");
+    }
+    let parsed;
+    if (isSyncEventLog(payload)) {
+      const log3 = parseSyncEventLog(payload);
+      const unsupported = log3.events.find((event) => event.type !== "session.completed");
+      if (unsupported) {
+        throw new Error(`This sync log contains "${unsupported.type}" events, which this version of Rudiment cannot import yet.`);
+      }
+      parsed = { schemaVersion: log3.schemaVersion, records: materializeEventLog(log3.events).sessions };
+    } else {
+      parsed = parseHistoryExport(text);
+    }
     const gate = profileTransitionGate;
     return trackPersonalWrite((async () => {
       await waitForProfileTransition(gate);
