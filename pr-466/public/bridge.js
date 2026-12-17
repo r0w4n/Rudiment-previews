@@ -7875,13 +7875,13 @@ var RudimentBridge = (() => {
     else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
     return c > 3 && r && Object.defineProperty(target, key, r), r;
   }
-  function __awaiter(thisArg, _arguments, P, generator) {
+  function __awaiter(thisArg, _arguments, P2, generator) {
     function adopt(value) {
-      return value instanceof P ? value : new P(function(resolve) {
+      return value instanceof P2 ? value : new P2(function(resolve) {
         resolve(value);
       });
     }
-    return new (P || (P = Promise))(function(resolve, reject) {
+    return new (P2 || (P2 = Promise))(function(resolve, reject) {
       function fulfilled(value) {
         try {
           step(generator.next(value));
@@ -26356,13 +26356,13 @@ var RudimentBridge = (() => {
   };
 
   // node_modules/vexflow/build/esm/src/font.js
-  var __awaiter2 = function(thisArg, _arguments, P, generator) {
+  var __awaiter2 = function(thisArg, _arguments, P2, generator) {
     function adopt(value) {
-      return value instanceof P ? value : new P(function(resolve) {
+      return value instanceof P2 ? value : new P2(function(resolve) {
         resolve(value);
       });
     }
-    return new (P || (P = Promise))(function(resolve, reject) {
+    return new (P2 || (P2 = Promise))(function(resolve, reject) {
       function fulfilled(value) {
         try {
           step(generator.next(value));
@@ -42954,13 +42954,13 @@ var RudimentBridge = (() => {
   var DATE = "2025-03-05T17:05:43.991Z";
 
   // node_modules/vexflow/build/esm/src/vexflow.js
-  var __awaiter3 = function(thisArg, _arguments, P, generator) {
+  var __awaiter3 = function(thisArg, _arguments, P2, generator) {
     function adopt(value) {
-      return value instanceof P ? value : new P(function(resolve) {
+      return value instanceof P2 ? value : new P2(function(resolve) {
         resolve(value);
       });
     }
-    return new (P || (P = Promise))(function(resolve, reject) {
+    return new (P2 || (P2 = Promise))(function(resolve, reject) {
       function fulfilled(value) {
         try {
           step(generator.next(value));
@@ -44006,16 +44006,34 @@ var RudimentBridge = (() => {
     }
     return [...byId.values()].sort(compareEvents);
   }
+  function summarizeEvent(event) {
+    if (event?.type !== "session.completed") return event;
+    const record = event.payload?.record;
+    if (!record) return event;
+    const recordWithoutHits = { ...record };
+    delete recordWithoutHits.observed;
+    const summary = { ...record.summary ?? {} };
+    delete summary.results;
+    return {
+      ...event,
+      payload: {
+        ...event.payload,
+        record: { ...recordWithoutHits, summary }
+      }
+    };
+  }
   function materializeEventLog(events) {
     const profiles2 = /* @__PURE__ */ new Map();
     const sessions = /* @__PURE__ */ new Map();
     const settings = /* @__PURE__ */ new Map();
     const mastery = /* @__PURE__ */ new Map();
+    const sessionProfiles = {};
     for (const event of events ?? []) {
       if (event.type === "session.completed") {
         const record = event.payload?.record;
         const existing = sessions.get(event.subject);
         if (!existing || compareSessionRecords(existing, record) < 0) sessions.set(event.subject, record);
+        if (event.payload?.profileId) sessionProfiles[event.subject] = event.payload.profileId;
       } else if (event.type.startsWith("profile.")) {
         const existing = profiles2.get(event.subject);
         if (!existing || compareEvents(existing, event) < 0) profiles2.set(event.subject, event);
@@ -44031,6 +44049,7 @@ var RudimentBridge = (() => {
     return {
       profiles: [...profiles2.values()].map((event) => ({ id: event.subject, name: event.payload?.name ?? "", deleted: event.type === "profile.deleted" })).sort((left, right) => compareText2(left.id, right.id)),
       sessions: [...sessions.values()],
+      sessionProfiles,
       settings: latestValues(settings),
       mastery: latestValues(mastery)
     };
@@ -44079,9 +44098,1697 @@ var RudimentBridge = (() => {
     return { schemaVersion, events: mergeEventLog(payload.events) };
   }
 
+  // node_modules/@noble/secp256k1/index.js
+  var freeze = Object.freeze;
+  var P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
+  var N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+  var Gx = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n;
+  var Gy = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n;
+  var secp256k1_CURVE = freeze({
+    p: P,
+    n: N,
+    h: 1n,
+    a: 0n,
+    b: 7n,
+    Gx,
+    Gy
+  });
+  var L23 = 32;
+  var isBytes = (a) => {
+    return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && a.BYTES_PER_ELEMENT === 1;
+  };
+  var abytes = (value, length, title = "") => {
+    if (isBytes(value) && (length === void 0 || value.length === length))
+      return value;
+    const bytes = isBytes(value);
+    const ofLen = length !== void 0 ? ` of length ${length}` : "";
+    const got = bytes ? `length=${value.length}` : `type=${typeof value}`;
+    const message = (title ? `"${title}" ` : "") + "expected Uint8Array" + ofLen + ", got " + got;
+    if (!bytes)
+      throw new TypeError(message);
+    throw new RangeError(message);
+  };
+  var abool = (value, title) => {
+    if (typeof value !== "boolean")
+      throw new TypeError(`"${title}" expected boolean, got type=${typeof value}`);
+    return value;
+  };
+  var cloneBytes = (value) => Uint8Array.from(value);
+  var snapshotBytes = (value, title, length) => cloneBytes(abytes(value, length, title));
+  var padh = (n, pad) => n.toString(16).padStart(pad, "0");
+  var hexes = /* @__PURE__ */ Array.from({ length: 256 }, (_, i) => padh(i, 2));
+  var bytesToHex = (bytes) => {
+    const batch = [];
+    let hex = "";
+    for (const byte of abytes(bytes)) {
+      batch.push(hexes[byte]);
+      if (batch.length === 4096) {
+        hex += batch.join("");
+        batch.length = 0;
+      }
+    }
+    return hex + batch.join("");
+  };
+  var hexToBytes = (hex) => {
+    const e = "hex invalid";
+    if (typeof hex !== "string")
+      throw new TypeError(e);
+    if (hex.length % 2 || !/^[\da-f]*$/i.test(hex))
+      throw new RangeError(e);
+    const array = new Uint8Array(hex.length / 2);
+    for (let ai = 0, hi = 0; ai < array.length; ai++, hi += 2) {
+      const n1 = hex.charCodeAt(hi);
+      const n2 = hex.charCodeAt(hi + 1);
+      array[ai] = ((n1 & 15) + (n1 >> 6) * 9) * 16 + (n2 & 15) + (n2 >> 6) * 9;
+    }
+    return array;
+  };
+  var subtle = () => {
+    const s = globalThis?.crypto?.subtle;
+    if (s)
+      return s;
+    throw new Error("crypto.subtle must be defined, consider polyfill");
+  };
+  var concatBytes = (...arrays) => {
+    let sum = 0;
+    for (const a of arrays)
+      sum += abytes(a).length;
+    const res = new Uint8Array(sum);
+    let pad = 0;
+    for (const a of arrays) {
+      res.set(a, pad);
+      pad += a.length;
+    }
+    return res;
+  };
+  var randomBytes = (len = L23) => {
+    if (typeof len !== "number")
+      throw new TypeError('"len" expected number, got ' + typeof len);
+    if (!Number.isSafeInteger(len) || len < 0)
+      throw new RangeError('"len" expected non-negative safe integer, got ' + len);
+    const c = globalThis?.crypto;
+    if (typeof c?.getRandomValues !== "function")
+      throw new Error("crypto.getRandomValues must be defined, consider polyfill");
+    return c.getRandomValues(new Uint8Array(len));
+  };
+  var big = BigInt;
+  var arange = (n, min, max, msg = "bad number: out of range") => {
+    if (typeof n !== "bigint")
+      throw new TypeError("bad number: expected bigint, got " + typeof n);
+    if (min <= n && n < max)
+      return n;
+    throw new RangeError(msg);
+  };
+  var M = (a, b = P) => (a %= b) >= 0n ? a : b + a;
+  var modN = (a) => M(a, N);
+  var invert = (number, modulo) => {
+    if (number === 0n)
+      throw new Error("invert: expected non-zero number");
+    if (modulo <= 1n)
+      throw new Error("invert: expected modulus > 1, got " + modulo);
+    let a = M(number, modulo);
+    let b = modulo;
+    let x = 0n, u = 1n;
+    while (a !== 0n) {
+      const q = b / a;
+      const r = b - a * q;
+      const m = x - u * q;
+      b = a, a = r, x = u, u = m;
+    }
+    const gcd = b;
+    if (gcd !== 1n)
+      throw new Error("invert: does not exist");
+    return M(x, modulo);
+  };
+  var _hash = (name) => {
+    const fn = hashes[name];
+    if (typeof fn !== "function")
+      throw new Error("hashes." + name + " not set");
+    return fn;
+  };
+  var callHash = (name, a, b) => abytes(_hash(name)(a, b), L23, "digest");
+  var callHashAsync = async (name, a, b) => abytes(await _hash(name)(a, b), L23, "digest");
+  var apoint = (p) => {
+    if (p instanceof Point)
+      return p;
+    throw new TypeError("Point expected");
+  };
+  var E_BADPOINT = "bad point: not on curve";
+  var koblitz = (x) => M(M(x * x) * x + 7n);
+  var FpIsValid = (n) => arange(n, 0n, P);
+  var FpIsValidNot0 = (n) => arange(n, 1n, P);
+  var FnIsValidNot0 = (n) => arange(n, 1n, N);
+  var isEven = (y) => !(y & 1n);
+  var getPrefix = (y) => Uint8Array.of(isEven(y) ? 2 : 3);
+  var lift_x = (x) => {
+    const c = koblitz(FpIsValidNot0(x));
+    let r = 1n;
+    for (let num = c, e = (P + 1n) / 4n; e > 0n; e >>= 1n) {
+      if (e & 1n)
+        r = r * num % P;
+      num = num * num % P;
+    }
+    if (M(r * r) !== c)
+      throw new Error("sqrt invalid");
+    return new Point(x, isEven(r) ? r : M(-r), 1n);
+  };
+  var Point = class _Point {
+    static BASE;
+    static ZERO;
+    X;
+    Y;
+    Z;
+    constructor(X, Y, Z) {
+      this.X = FpIsValid(X);
+      this.Y = FpIsValidNot0(Y);
+      this.Z = FpIsValid(Z);
+      freeze(this);
+    }
+    /** Returns the shared curve metadata object by reference.
+     * It is readonly only at type level, and mutating it won't retarget arithmetic,
+     * which already uses module-load snapshots. */
+    static CURVE() {
+      return secp256k1_CURVE;
+    }
+    /** Create 3d xyz point from 2d xy. (0, 0) => (0, 1, 0), not (0, 0, 1) */
+    static fromAffine(ap) {
+      const { x, y } = ap;
+      return x === 0n && y === 0n ? I : new _Point(x, y, 1n);
+    }
+    /** Convert Uint8Array or hex string to Point. */
+    static fromBytes(bytes) {
+      abytes(bytes);
+      const length = bytes.length;
+      const head = bytes[0];
+      const x = sliceBytesNumBE(bytes, 1, 33);
+      try {
+        if (length === 33 && (head === 2 || head === 3)) {
+          const p = lift_x(x);
+          return head === 3 ? p.negate() : p;
+        }
+        if (length === 65 && head === 4)
+          return new _Point(x, sliceBytesNumBE(bytes, 33, 65), 1n).assertValidity();
+      } catch (error) {
+        throw new Error(E_BADPOINT);
+      }
+      throw new Error(E_BADPOINT);
+    }
+    static fromHex(hex) {
+      return _Point.fromBytes(hexToBytes(hex));
+    }
+    get x() {
+      return this.toAffine().x;
+    }
+    get y() {
+      return this.toAffine().y;
+    }
+    /** Equality check: compare points P&Q. */
+    equals(other) {
+      const { X: X1, Y: Y1, Z: Z1 } = this;
+      const { X: X2, Y: Y2, Z: Z2 } = apoint(other);
+      return M(X1 * Z2) === M(X2 * Z1) && M(Y1 * Z2) === M(Y2 * Z1);
+    }
+    is0() {
+      return this.Z === 0n;
+    }
+    /** Flip point over y coordinate. */
+    negate() {
+      return new _Point(this.X, M(-this.Y), this.Z);
+    }
+    /** Point doubling: P+P, complete formula. */
+    double() {
+      return this.add(this);
+    }
+    /**
+     * Point addition: P+Q, complete, exception-free formula
+     * (Renes-Costello-Batina, algo 1 of [2015/1060](https://eprint.iacr.org/2015/1060)).
+     * Cost: `12M + 0S + 3*a + 3*b3 + 23add`.
+     */
+    // prettier-ignore
+    add(other) {
+      const { X: X1, Y: Y1, Z: Z1 } = this;
+      const { X: X2, Y: Y2, Z: Z2 } = apoint(other);
+      const a = 0n;
+      const b = 7n;
+      let X3 = 0n, Y3 = 0n, Z3 = 0n;
+      const b3 = M(b * 3n);
+      let t0 = M(X1 * X2), t1 = M(Y1 * Y2), t2 = M(Z1 * Z2), t3 = M(X1 + Y1);
+      let t4 = M(X2 + Y2);
+      t3 = M(t3 * t4);
+      t4 = M(t0 + t1);
+      t3 = M(t3 - t4);
+      t4 = M(X1 + Z1);
+      let t5 = M(X2 + Z2);
+      t4 = M(t4 * t5);
+      t5 = M(t0 + t2);
+      t4 = M(t4 - t5);
+      t5 = M(Y1 + Z1);
+      X3 = M(Y2 + Z2);
+      t5 = M(t5 * X3);
+      X3 = M(t1 + t2);
+      t5 = M(t5 - X3);
+      Z3 = M(a * t4);
+      X3 = M(b3 * t2);
+      Z3 = M(X3 + Z3);
+      X3 = M(t1 - Z3);
+      Z3 = M(t1 + Z3);
+      Y3 = M(X3 * Z3);
+      t1 = M(t0 + t0);
+      t1 = M(t1 + t0);
+      t2 = M(a * t2);
+      t4 = M(b3 * t4);
+      t1 = M(t1 + t2);
+      t2 = M(t0 - t2);
+      t2 = M(a * t2);
+      t4 = M(t4 + t2);
+      t0 = M(t1 * t4);
+      Y3 = M(Y3 + t0);
+      t0 = M(t5 * t4);
+      X3 = M(t3 * X3);
+      X3 = M(X3 - t0);
+      t0 = M(t3 * t1);
+      Z3 = M(t5 * Z3);
+      Z3 = M(Z3 + t0);
+      return new _Point(X3, Y3, Z3);
+    }
+    subtract(other) {
+      return this.add(apoint(other).negate());
+    }
+    /**
+     * Point-by-scalar multiplication. Scalar must be in range 1 <= n < CURVE.n.
+     * Uses {@link wNAF} for base point.
+     * Uses fake point to mitigate leakage shape in JS, not as a hard constant-time guarantee.
+     * @param n scalar by which point is multiplied
+     * @param safe safe mode guards against timing attacks; unsafe mode is faster
+     */
+    multiply(n, safe = true) {
+      abool(safe, "safe");
+      if (!safe && n === 0n)
+        return I;
+      FnIsValidNot0(n);
+      if (n === 1n)
+        return this;
+      if (this.equals(G))
+        return wNAF(n).p;
+      let p = I;
+      let f = I;
+      let d = this;
+      for (let i = 0; safe ? i < 256 : n > 0n; i++) {
+        if (n & 1n)
+          p = p.add(d);
+        else if (safe)
+          f = f.add(d);
+        d = d.double();
+        n >>= 1n;
+      }
+      return p;
+    }
+    multiplyUnsafe(scalar) {
+      return this.multiply(scalar, false);
+    }
+    /** Convert point to 2d xy affine point. (X, Y, Z) ∋ (x=X/Z, y=Y/Z) */
+    toAffine() {
+      const { X: x, Y: y, Z: z } = this;
+      if (z === 0n)
+        return { x: 0n, y: 0n };
+      if (z === 1n)
+        return { x, y };
+      const iz = invert(z, P);
+      if (M(z * iz) !== 1n)
+        throw new Error("inverse invalid");
+      return { x: M(x * iz), y: M(y * iz) };
+    }
+    /** Checks if the point is valid and on-curve. */
+    assertValidity() {
+      if (this.is0())
+        throw new RangeError("bad point: ZERO");
+      const { x, y } = this.toAffine();
+      FpIsValidNot0(x);
+      FpIsValidNot0(y);
+      if (M(y * y) !== koblitz(x))
+        throw new RangeError(E_BADPOINT);
+      return this;
+    }
+    /** Converts point to 33/65-byte Uint8Array. */
+    toBytes(isCompressed = true) {
+      abool(isCompressed, "isCompressed");
+      const { x, y } = this.assertValidity().toAffine();
+      const x32b = numTo32b(x);
+      if (isCompressed)
+        return concatBytes(getPrefix(y), x32b);
+      return concatBytes(Uint8Array.of(4), x32b, numTo32b(y));
+    }
+    toHex(isCompressed) {
+      return bytesToHex(this.toBytes(isCompressed));
+    }
+  };
+  var G = new Point(Gx, Gy, 1n);
+  var I = new Point(0n, 1n, 0n);
+  Point.BASE = G;
+  Point.ZERO = I;
+  var doubleScalarMulUns = (R, u1, u2) => {
+    return G.multiply(u1, false).add(R.multiply(u2, false)).assertValidity();
+  };
+  var bytesToNumBE = (b) => big("0x" + (bytesToHex(b) || "0"));
+  var sliceBytesNumBE = (b, from, to) => bytesToNumBE(b.subarray(from, to));
+  var numTo32b = (num) => hexToBytes(padh(arange(num, 0n, 2n ** 256n), L23 * 2));
+  var secretKeyToScalar = (secretKey) => {
+    const num = bytesToNumBE(abytes(secretKey, L23, "secret key"));
+    return arange(num, 1n, N, "invalid secret key: outside of range");
+  };
+  var _sha = "SHA-256";
+  var hashes = {
+    hmacSha256Async: async (key, message) => {
+      abytes(key, void 0, "key");
+      const s = subtle();
+      const m = snapshotBytes(message, "message");
+      try {
+        const algo = { name: "HMAC", hash: _sha, length: key.length * 8 };
+        const k = await s.importKey("raw", key, algo, false, ["sign"]);
+        return new Uint8Array(await s.sign("HMAC", k, m));
+      } finally {
+        m.fill(0);
+      }
+    },
+    hmacSha256: void 0,
+    sha256Async: async (msg) => new Uint8Array(await subtle().digest(_sha, abytes(msg, void 0, "message"))),
+    sha256: void 0
+  };
+  var randomSecretKey = (seed) => {
+    seed = seed === void 0 ? randomBytes(48) : seed;
+    abytes(seed);
+    if (seed.length < 48 || seed.length > 1024)
+      throw new RangeError("expected 48-1024b");
+    const num = M(bytesToNumBE(seed), N - 1n);
+    return numTo32b(num + 1n);
+  };
+  var createKeygen = (getPublicKey) => (seed) => {
+    const secretKey = randomSecretKey(seed);
+    return { secretKey, publicKey: getPublicKey(secretKey) };
+  };
+  var getTag = (tag) => Uint8Array.from("BIP0340/" + tag, (c) => c.charCodeAt(0));
+  var taggedHash = (tag, ...messages) => {
+    const tagH = callHash("sha256", getTag(tag));
+    return callHash("sha256", concatBytes(tagH, tagH, ...messages));
+  };
+  var taggedHashAsync = (tag, ...messages) => callHashAsync("sha256Async", getTag(tag)).then((tagH) => callHashAsync("sha256Async", concatBytes(tagH, tagH, ...messages)));
+  var extpubSchnorr = (priv) => {
+    const d_ = secretKeyToScalar(priv);
+    const p = G.multiply(d_);
+    const { x, y } = p.assertValidity().toAffine();
+    const d = isEven(y) ? d_ : modN(-d_);
+    const px = numTo32b(x);
+    return { d, px };
+  };
+  var bytesModN = (bytes) => modN(bytesToNumBE(bytes));
+  var challenge = (...args) => bytesModN(taggedHash("challenge", ...args));
+  var challengeAsync = async (...args) => bytesModN(await taggedHashAsync("challenge", ...args));
+  var pubSchnorr = (secretKey) => {
+    return extpubSchnorr(secretKey).px;
+  };
+  var keygenSchnorr = /* @__PURE__ */ createKeygen(pubSchnorr);
+  var prepSigSchnorr = (message, secretKey, auxRand) => {
+    const m = snapshotBytes(message, "message");
+    const { px, d } = extpubSchnorr(secretKey);
+    return { m, px, d, a: snapshotBytes(auxRand, "auxRand", L23) };
+  };
+  var extractK = (rand) => {
+    const k_ = bytesModN(rand);
+    if (k_ === 0n)
+      throw new Error("sign failed: k is zero");
+    const { px, d } = extpubSchnorr(numTo32b(k_));
+    return { rx: px, k: d };
+  };
+  var createSigSchnorr = (k, px, e, d) => {
+    return concatBytes(px, numTo32b(modN(k + e * d)));
+  };
+  var E_INVSIG = "invalid signature produced";
+  var signSchnorr = (message, secretKey, auxRand = randomBytes(L23)) => {
+    const { m, px, d, a } = prepSigSchnorr(message, secretKey, auxRand);
+    const t = numTo32b(d ^ bytesToNumBE(taggedHash("aux", a)));
+    const { rx, k } = extractK(taggedHash("nonce", t, px, m));
+    const sig = createSigSchnorr(k, rx, challenge(rx, px, m), d);
+    if (!verifySchnorr(sig, m, px))
+      throw new Error(E_INVSIG);
+    return sig;
+  };
+  var signSchnorrAsync = async (message, secretKey, auxRand = randomBytes(L23)) => {
+    const { m, px, d, a } = prepSigSchnorr(message, secretKey, auxRand);
+    const t = numTo32b(d ^ bytesToNumBE(await taggedHashAsync("aux", a)));
+    const { rx, k } = extractK(await taggedHashAsync("nonce", t, px, m));
+    const sig = createSigSchnorr(k, rx, await challengeAsync(rx, px, m), d);
+    if (!await verifySchnorrAsync(sig, m, px))
+      throw new Error(E_INVSIG);
+    return sig;
+  };
+  var callSyncAsyncFn = (res, later) => {
+    return res instanceof Promise ? res.then(later) : later(res);
+  };
+  var _verifSchnorr = (signature, message, publicKey, challengeFn) => {
+    const sig = abytes(signature, 64, "signature");
+    const msg = abytes(message, void 0, "message");
+    const pub = abytes(publicKey, L23, "publicKey");
+    let P_;
+    let r;
+    let s;
+    let chalInput;
+    try {
+      const x = bytesToNumBE(pub);
+      P_ = lift_x(x);
+      r = FpIsValidNot0(sliceBytesNumBE(sig, 0, L23));
+      s = FnIsValidNot0(sliceBytesNumBE(sig, L23, 64));
+      chalInput = concatBytes(numTo32b(r), pub, msg);
+    } catch (error) {
+      return false;
+    }
+    return callSyncAsyncFn(challengeFn(chalInput), (e) => {
+      try {
+        const { x, y } = doubleScalarMulUns(P_, s, modN(-e)).toAffine();
+        if (!isEven(y) || x !== r)
+          return false;
+        return true;
+      } catch (error) {
+        return false;
+      }
+    });
+  };
+  var verifySchnorr = (s, m, p) => _verifSchnorr(s, m, p, challenge);
+  var verifySchnorrAsync = async (s, m, p) => _verifSchnorr(s, m, p, challengeAsync);
+  var schnorr = /* @__PURE__ */ freeze({
+    keygen: keygenSchnorr,
+    getPublicKey: pubSchnorr,
+    sign: signSchnorr,
+    verify: verifySchnorr,
+    signAsync: signSchnorrAsync,
+    verifyAsync: verifySchnorrAsync
+  });
+  var precompute = () => {
+    const points = [];
+    let p = G;
+    let b = p;
+    for (let w = 0; w < 33; w++) {
+      b = p;
+      points.push(b);
+      for (let i = 1; i < 128; i++) {
+        b = b.add(p);
+        points.push(b);
+      }
+      p = b.double();
+    }
+    return points;
+  };
+  var Gpows = void 0;
+  var ctneg = (cnd, p) => {
+    const n = p.negate();
+    return cnd ? n : p;
+  };
+  var wNAF = (n) => {
+    const comp = Gpows || (Gpows = precompute());
+    let p = I;
+    let f = G;
+    for (let w = 0; w < 33; w++) {
+      let wbits = Number(n & 255n);
+      n >>= 8n;
+      if (wbits > 128) {
+        wbits -= 256;
+        n += 1n;
+      }
+      const off = w * 128;
+      const offP = off + Math.abs(wbits) - 1;
+      const isOddW = w % 2 !== 0;
+      const isNeg = wbits < 0;
+      if (wbits === 0) {
+        f = f.add(ctneg(isOddW, comp[off]));
+      } else {
+        p = p.add(ctneg(isNeg, comp[offP]));
+      }
+    }
+    if (n !== 0n)
+      throw new Error("invalid wnaf");
+    return { p, f };
+  };
+
+  // node_modules/@noble/hashes/utils.js
+  function isBytes2(a) {
+    return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array";
+  }
+  function anumber(n, title = "") {
+    if (!Number.isSafeInteger(n) || n < 0) {
+      const prefix2 = title && `"${title}" `;
+      throw new Error(`${prefix2}expected integer >= 0, got ${n}`);
+    }
+  }
+  function abytes2(value, length, title = "") {
+    const bytes = isBytes2(value);
+    const len = value?.length;
+    const needsLen = length !== void 0;
+    if (!bytes || needsLen && len !== length) {
+      const prefix2 = title && `"${title}" `;
+      const ofLen = needsLen ? ` of length ${length}` : "";
+      const got = bytes ? `length=${len}` : `type=${typeof value}`;
+      throw new Error(prefix2 + "expected Uint8Array" + ofLen + ", got " + got);
+    }
+    return value;
+  }
+  function ahash(h) {
+    if (typeof h !== "function" || typeof h.create !== "function")
+      throw new Error("Hash must wrapped by utils.createHasher");
+    anumber(h.outputLen);
+    anumber(h.blockLen);
+  }
+  function aexists(instance, checkFinished = true) {
+    if (instance.destroyed)
+      throw new Error("Hash instance has been destroyed");
+    if (checkFinished && instance.finished)
+      throw new Error("Hash#digest() has already been called");
+  }
+  function aoutput(out, instance) {
+    abytes2(out, void 0, "digestInto() output");
+    const min = instance.outputLen;
+    if (out.length < min) {
+      throw new Error('"digestInto() output" expected to be of length >=' + min);
+    }
+  }
+  function clean(...arrays) {
+    for (let i = 0; i < arrays.length; i++) {
+      arrays[i].fill(0);
+    }
+  }
+  function createView(arr) {
+    return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
+  }
+  function rotr(word, shift) {
+    return word << 32 - shift | word >>> shift;
+  }
+  function createHasher(hashCons, info = {}) {
+    const hashC = (msg, opts) => hashCons(opts).update(msg).digest();
+    const tmp = hashCons(void 0);
+    hashC.outputLen = tmp.outputLen;
+    hashC.blockLen = tmp.blockLen;
+    hashC.create = (opts) => hashCons(opts);
+    Object.assign(hashC, info);
+    return Object.freeze(hashC);
+  }
+  var oidNist = (suffix) => ({
+    oid: Uint8Array.from([6, 9, 96, 134, 72, 1, 101, 3, 4, 2, suffix])
+  });
+
+  // node_modules/@noble/hashes/hmac.js
+  var _HMAC = class {
+    oHash;
+    iHash;
+    blockLen;
+    outputLen;
+    finished = false;
+    destroyed = false;
+    constructor(hash, key) {
+      ahash(hash);
+      abytes2(key, void 0, "key");
+      this.iHash = hash.create();
+      if (typeof this.iHash.update !== "function")
+        throw new Error("Expected instance of class which extends utils.Hash");
+      this.blockLen = this.iHash.blockLen;
+      this.outputLen = this.iHash.outputLen;
+      const blockLen = this.blockLen;
+      const pad = new Uint8Array(blockLen);
+      pad.set(key.length > blockLen ? hash.create().update(key).digest() : key);
+      for (let i = 0; i < pad.length; i++)
+        pad[i] ^= 54;
+      this.iHash.update(pad);
+      this.oHash = hash.create();
+      for (let i = 0; i < pad.length; i++)
+        pad[i] ^= 54 ^ 92;
+      this.oHash.update(pad);
+      clean(pad);
+    }
+    update(buf) {
+      aexists(this);
+      this.iHash.update(buf);
+      return this;
+    }
+    digestInto(out) {
+      aexists(this);
+      abytes2(out, this.outputLen, "output");
+      this.finished = true;
+      this.iHash.digestInto(out);
+      this.oHash.update(out);
+      this.oHash.digestInto(out);
+      this.destroy();
+    }
+    digest() {
+      const out = new Uint8Array(this.oHash.outputLen);
+      this.digestInto(out);
+      return out;
+    }
+    _cloneInto(to) {
+      to ||= Object.create(Object.getPrototypeOf(this), {});
+      const { oHash, iHash, finished, destroyed, blockLen, outputLen } = this;
+      to = to;
+      to.finished = finished;
+      to.destroyed = destroyed;
+      to.blockLen = blockLen;
+      to.outputLen = outputLen;
+      to.oHash = oHash._cloneInto(to.oHash);
+      to.iHash = iHash._cloneInto(to.iHash);
+      return to;
+    }
+    clone() {
+      return this._cloneInto();
+    }
+    destroy() {
+      this.destroyed = true;
+      this.oHash.destroy();
+      this.iHash.destroy();
+    }
+  };
+  var hmac = (hash, key, message) => new _HMAC(hash, key).update(message).digest();
+  hmac.create = (hash, key) => new _HMAC(hash, key);
+
+  // node_modules/@noble/hashes/_md.js
+  function Chi(a, b, c) {
+    return a & b ^ ~a & c;
+  }
+  function Maj(a, b, c) {
+    return a & b ^ a & c ^ b & c;
+  }
+  var HashMD = class {
+    blockLen;
+    outputLen;
+    padOffset;
+    isLE;
+    // For partial updates less than block size
+    buffer;
+    view;
+    finished = false;
+    length = 0;
+    pos = 0;
+    destroyed = false;
+    constructor(blockLen, outputLen, padOffset, isLE) {
+      this.blockLen = blockLen;
+      this.outputLen = outputLen;
+      this.padOffset = padOffset;
+      this.isLE = isLE;
+      this.buffer = new Uint8Array(blockLen);
+      this.view = createView(this.buffer);
+    }
+    update(data) {
+      aexists(this);
+      abytes2(data);
+      const { view, buffer, blockLen } = this;
+      const len = data.length;
+      for (let pos = 0; pos < len; ) {
+        const take = Math.min(blockLen - this.pos, len - pos);
+        if (take === blockLen) {
+          const dataView = createView(data);
+          for (; blockLen <= len - pos; pos += blockLen)
+            this.process(dataView, pos);
+          continue;
+        }
+        buffer.set(data.subarray(pos, pos + take), this.pos);
+        this.pos += take;
+        pos += take;
+        if (this.pos === blockLen) {
+          this.process(view, 0);
+          this.pos = 0;
+        }
+      }
+      this.length += data.length;
+      this.roundClean();
+      return this;
+    }
+    digestInto(out) {
+      aexists(this);
+      aoutput(out, this);
+      this.finished = true;
+      const { buffer, view, blockLen, isLE } = this;
+      let { pos } = this;
+      buffer[pos++] = 128;
+      clean(this.buffer.subarray(pos));
+      if (this.padOffset > blockLen - pos) {
+        this.process(view, 0);
+        pos = 0;
+      }
+      for (let i = pos; i < blockLen; i++)
+        buffer[i] = 0;
+      view.setBigUint64(blockLen - 8, BigInt(this.length * 8), isLE);
+      this.process(view, 0);
+      const oview = createView(out);
+      const len = this.outputLen;
+      if (len % 4)
+        throw new Error("_sha2: outputLen must be aligned to 32bit");
+      const outLen = len / 4;
+      const state = this.get();
+      if (outLen > state.length)
+        throw new Error("_sha2: outputLen bigger than state");
+      for (let i = 0; i < outLen; i++)
+        oview.setUint32(4 * i, state[i], isLE);
+    }
+    digest() {
+      const { buffer, outputLen } = this;
+      this.digestInto(buffer);
+      const res = buffer.slice(0, outputLen);
+      this.destroy();
+      return res;
+    }
+    _cloneInto(to) {
+      to ||= new this.constructor();
+      to.set(...this.get());
+      const { blockLen, buffer, length, finished, destroyed, pos } = this;
+      to.destroyed = destroyed;
+      to.finished = finished;
+      to.length = length;
+      to.pos = pos;
+      if (length % blockLen)
+        to.buffer.set(buffer);
+      return to;
+    }
+    clone() {
+      return this._cloneInto();
+    }
+  };
+  var SHA256_IV = /* @__PURE__ */ Uint32Array.from([
+    1779033703,
+    3144134277,
+    1013904242,
+    2773480762,
+    1359893119,
+    2600822924,
+    528734635,
+    1541459225
+  ]);
+
+  // node_modules/@noble/hashes/sha2.js
+  var SHA256_K = /* @__PURE__ */ Uint32Array.from([
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ]);
+  var SHA256_W = /* @__PURE__ */ new Uint32Array(64);
+  var SHA2_32B = class extends HashMD {
+    constructor(outputLen) {
+      super(64, outputLen, 8, false);
+    }
+    get() {
+      const { A, B, C, D, E, F, G: G2, H } = this;
+      return [A, B, C, D, E, F, G2, H];
+    }
+    // prettier-ignore
+    set(A, B, C, D, E, F, G2, H) {
+      this.A = A | 0;
+      this.B = B | 0;
+      this.C = C | 0;
+      this.D = D | 0;
+      this.E = E | 0;
+      this.F = F | 0;
+      this.G = G2 | 0;
+      this.H = H | 0;
+    }
+    process(view, offset) {
+      for (let i = 0; i < 16; i++, offset += 4)
+        SHA256_W[i] = view.getUint32(offset, false);
+      for (let i = 16; i < 64; i++) {
+        const W15 = SHA256_W[i - 15];
+        const W2 = SHA256_W[i - 2];
+        const s0 = rotr(W15, 7) ^ rotr(W15, 18) ^ W15 >>> 3;
+        const s1 = rotr(W2, 17) ^ rotr(W2, 19) ^ W2 >>> 10;
+        SHA256_W[i] = s1 + SHA256_W[i - 7] + s0 + SHA256_W[i - 16] | 0;
+      }
+      let { A, B, C, D, E, F, G: G2, H } = this;
+      for (let i = 0; i < 64; i++) {
+        const sigma1 = rotr(E, 6) ^ rotr(E, 11) ^ rotr(E, 25);
+        const T1 = H + sigma1 + Chi(E, F, G2) + SHA256_K[i] + SHA256_W[i] | 0;
+        const sigma0 = rotr(A, 2) ^ rotr(A, 13) ^ rotr(A, 22);
+        const T2 = sigma0 + Maj(A, B, C) | 0;
+        H = G2;
+        G2 = F;
+        F = E;
+        E = D + T1 | 0;
+        D = C;
+        C = B;
+        B = A;
+        A = T1 + T2 | 0;
+      }
+      A = A + this.A | 0;
+      B = B + this.B | 0;
+      C = C + this.C | 0;
+      D = D + this.D | 0;
+      E = E + this.E | 0;
+      F = F + this.F | 0;
+      G2 = G2 + this.G | 0;
+      H = H + this.H | 0;
+      this.set(A, B, C, D, E, F, G2, H);
+    }
+    roundClean() {
+      clean(SHA256_W);
+    }
+    destroy() {
+      this.set(0, 0, 0, 0, 0, 0, 0, 0);
+      clean(this.buffer);
+    }
+  };
+  var _SHA256 = class extends SHA2_32B {
+    // We cannot use array here since array allows indexing by variable
+    // which means optimizer/compiler cannot use registers.
+    A = SHA256_IV[0] | 0;
+    B = SHA256_IV[1] | 0;
+    C = SHA256_IV[2] | 0;
+    D = SHA256_IV[3] | 0;
+    E = SHA256_IV[4] | 0;
+    F = SHA256_IV[5] | 0;
+    G = SHA256_IV[6] | 0;
+    H = SHA256_IV[7] | 0;
+    constructor() {
+      super(32);
+    }
+  };
+  var sha256 = /* @__PURE__ */ createHasher(
+    () => new _SHA256(),
+    /* @__PURE__ */ oidNist(1)
+  );
+
+  // web/js/sync-crypto.mjs
+  hashes.sha256 = sha256;
+  hashes.hmacSha256 = (key, message) => hmac(sha256, key, message);
+  var encoder = new TextEncoder();
+  var decoder = new TextDecoder();
+  var HEX_ALPHABET = "0123456789abcdef";
+  var BASE32_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  var RECOVERY_CHECKSUM_LENGTH = 5;
+  var HKDF_SALT = "rudiment-sync-v1";
+  var NOSTR_SYNC_KIND = 30078;
+  function randomBytes2(length) {
+    const bytes = new Uint8Array(length);
+    globalThis.crypto.getRandomValues(bytes);
+    return bytes;
+  }
+  function bytesToHex2(bytes) {
+    let text = "";
+    for (const byte of bytes) text += HEX_ALPHABET[byte >> 4] + HEX_ALPHABET[byte & 15];
+    return text;
+  }
+  function hexToBytes2(hex) {
+    if (typeof hex !== "string" || hex.length % 2 !== 0 || /[^0-9a-f]/i.test(hex)) {
+      throw new Error("Invalid hexadecimal value.");
+    }
+    const bytes = new Uint8Array(hex.length / 2);
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+    }
+    return bytes;
+  }
+  function bytesToBase64Url(bytes) {
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function base64UrlToBytes(text) {
+    const padded = String(text).replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(padded + "=".repeat((4 - padded.length % 4) % 4));
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return bytes;
+  }
+  function utf8ToBytes(text) {
+    return encoder.encode(text);
+  }
+  function generateNostrKeypair() {
+    const { secretKey, publicKey } = schnorr.keygen();
+    return { secretKey: bytesToHex2(secretKey), publicKey: bytesToHex2(publicKey) };
+  }
+  function nostrPublicKey(secretKey) {
+    return bytesToHex2(schnorr.getPublicKey(hexToBytes2(secretKey)));
+  }
+  function buildNostrEvent({ secretKey, kind = NOSTR_SYNC_KIND, tags = [], content = "", createdAt = Math.floor(Date.now() / 1e3) }) {
+    const pubkey = nostrPublicKey(secretKey);
+    const serialised = JSON.stringify([0, pubkey, createdAt, kind, tags, content]);
+    const id = bytesToHex2(sha256(encoder.encode(serialised)));
+    const sig = bytesToHex2(schnorr.sign(hexToBytes2(id), hexToBytes2(secretKey)));
+    return { id, pubkey, created_at: createdAt, kind, tags, content, sig };
+  }
+  function verifyNostrEvent(event) {
+    try {
+      if (!event || typeof event !== "object") return false;
+      const serialised = JSON.stringify([0, event.pubkey, event.created_at, event.kind, event.tags, event.content]);
+      if (bytesToHex2(sha256(encoder.encode(serialised))) !== event.id) return false;
+      return schnorr.verify(hexToBytes2(event.sig), hexToBytes2(event.id), hexToBytes2(event.pubkey));
+    } catch {
+      return false;
+    }
+  }
+  async function hkdfBytes(ikm, { salt = HKDF_SALT, info }) {
+    const base = await globalThis.crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+    const bits = await globalThis.crypto.subtle.deriveBits(
+      { name: "HKDF", hash: "SHA-256", salt: encoder.encode(salt), info: encoder.encode(info) },
+      base,
+      256
+    );
+    return new Uint8Array(bits);
+  }
+  async function aesKey(raw, usage) {
+    return globalThis.crypto.subtle.importKey("raw", raw, "AES-GCM", false, usage);
+  }
+  async function encryptBytes(keyBytes, bytes, iv = randomBytes2(12)) {
+    const key = await aesKey(keyBytes, ["encrypt"]);
+    const ciphertext = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, bytes));
+    const combined = new Uint8Array(iv.length + ciphertext.length);
+    combined.set(iv);
+    combined.set(ciphertext, iv.length);
+    return combined;
+  }
+  async function decryptBytes(keyBytes, combined) {
+    const iv = combined.slice(0, 12);
+    const ciphertext = combined.slice(12);
+    const key = await aesKey(keyBytes, ["decrypt"]);
+    return new Uint8Array(await globalThis.crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext));
+  }
+  async function wrapSecretKey(secretKey, prfOutput, prfSalt) {
+    const keyBytes = await hkdfBytes(prfOutput, {
+      salt: base64UrlToBytes(prfSalt),
+      info: "rudiment-passkey-wrap-v1"
+    });
+    return bytesToBase64Url(await encryptBytes(keyBytes, hexToBytes2(secretKey)));
+  }
+  async function unwrapSecretKey(wrapped, prfOutput, prfSalt) {
+    const keyBytes = await hkdfBytes(prfOutput, {
+      salt: base64UrlToBytes(prfSalt),
+      info: "rudiment-passkey-wrap-v1"
+    });
+    return bytesToHex2(await decryptBytes(keyBytes, base64UrlToBytes(wrapped)));
+  }
+  async function encryptPayload(secretKey, value) {
+    const keyBytes = await hkdfBytes(hexToBytes2(secretKey), { info: "rudiment-payload-v1" });
+    return bytesToBase64Url(await encryptBytes(keyBytes, encoder.encode(JSON.stringify(value))));
+  }
+  async function decryptPayload(secretKey, content) {
+    const keyBytes = await hkdfBytes(hexToBytes2(secretKey), { info: "rudiment-payload-v1" });
+    const plaintext = await decryptBytes(keyBytes, base64UrlToBytes(content));
+    return JSON.parse(decoder.decode(plaintext));
+  }
+  function prfLookupTag(prfOutput) {
+    return bytesToBase64Url(sha256(prfOutput)).slice(0, 32);
+  }
+  function base32Encode(bytes) {
+    let bits = 0;
+    let value = 0;
+    let text = "";
+    for (const byte of bytes) {
+      value = value << 8 | byte;
+      bits += 8;
+      while (bits >= 5) {
+        text += BASE32_ALPHABET[value >>> bits - 5 & 31];
+        bits -= 5;
+      }
+    }
+    if (bits > 0) text += BASE32_ALPHABET[value << 5 - bits & 31];
+    return text;
+  }
+  function base32Decode(text) {
+    let bits = 0;
+    let value = 0;
+    const bytes = [];
+    for (const character of text) {
+      const index = BASE32_ALPHABET.indexOf(character);
+      if (index < 0) throw new Error("Invalid recovery code character.");
+      value = value << 5 | index;
+      bits += 5;
+      if (bits >= 8) {
+        bytes.push(value >>> bits - 8 & 255);
+        bits -= 8;
+      }
+    }
+    return new Uint8Array(bytes);
+  }
+  var groupCode = (text) => text.match(/.{1,5}/g)?.join("-") ?? text;
+  function secretToRecoveryCode(secretKey) {
+    const payload = base32Encode(hexToBytes2(secretKey));
+    const checksum = base32Encode(sha256(hexToBytes2(secretKey))).slice(0, RECOVERY_CHECKSUM_LENGTH);
+    return groupCode(payload + checksum);
+  }
+  function recoveryCodeToSecret(code) {
+    const normalised = String(code).toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+    if (normalised.length <= RECOVERY_CHECKSUM_LENGTH) throw new Error("This recovery code is incomplete.");
+    const payload = normalised.slice(0, -RECOVERY_CHECKSUM_LENGTH);
+    const checksum = normalised.slice(-RECOVERY_CHECKSUM_LENGTH);
+    const bytes = base32Decode(payload);
+    if (bytes.length !== 32) throw new Error("This recovery code is not a Rudiment sync code.");
+    const secretKey = bytesToHex2(bytes);
+    if (base32Encode(sha256(bytes)).slice(0, RECOVERY_CHECKSUM_LENGTH) !== checksum) {
+      throw new Error("This recovery code has a typo. Check it and try again.");
+    }
+    return secretKey;
+  }
+
+  // web/js/nostr-relay.mjs
+  var RELAY_SET = Object.freeze([
+    { url: "wss://relay.damus.io", role: "primary", operator: "Damus" },
+    { url: "wss://nos.lol", role: "primary", operator: "nos" },
+    { url: "wss://relay.primal.net", role: "fallback", operator: "Primal" },
+    { url: "wss://relay.snort.social", role: "fallback", operator: "Snort" },
+    { url: "wss://relay.nostr.band", role: "fallback", operator: "Nostr Band" },
+    { url: "wss://nostr.wine", role: "fallback", operator: "Nostr Wine" },
+    { url: "wss://purplepag.es", role: "fallback", operator: "Purple Pages" },
+    { url: "wss://offchain.pub", role: "fallback", operator: "Offchain" },
+    { url: "wss://relay.nostr.bg", role: "fallback", operator: "Nostr.bg" },
+    { url: "wss://nostr.mom", role: "fallback", operator: "Nostr Mom" }
+  ]);
+  var randomId = () => Math.random().toString(36).slice(2, 12);
+  var RelayConnection = class {
+    constructor(url, { WebSocketImpl, timeoutMs }) {
+      this.url = url;
+      this.WebSocketImpl = WebSocketImpl;
+      this.timeoutMs = timeoutMs;
+      this.ws = null;
+      this.ready = null;
+      this.listeners = /* @__PURE__ */ new Set();
+    }
+    open() {
+      if (this.ws?.readyState === 1) return Promise.resolve();
+      if (this.ready) return this.ready;
+      this.ready = new Promise((resolve, reject) => {
+        let settled = false;
+        let socket;
+        try {
+          socket = new this.WebSocketImpl(this.url);
+        } catch (error) {
+          reject(error);
+          return;
+        }
+        this.ws = socket;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          try {
+            socket.close();
+          } catch {
+          }
+          reject(new Error(`Relay ${this.url} timed out.`));
+        }, this.timeoutMs);
+        const fail = (error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        };
+        socket.onopen = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        socket.onerror = () => fail(new Error(`Relay ${this.url} failed.`));
+        socket.onclose = () => {
+          this.ws = null;
+          this.ready = null;
+          fail(new Error(`Relay ${this.url} closed.`));
+          for (const listener of this.listeners) listener({ type: "close" });
+        };
+        socket.onmessage = (message) => {
+          let data;
+          try {
+            data = JSON.parse(message.data);
+          } catch {
+            return;
+          }
+          for (const listener of this.listeners) listener(data);
+        };
+      });
+      this.ready.catch(() => {
+        this.ready = null;
+      });
+      return this.ready;
+    }
+    listen(listener) {
+      this.listeners.add(listener);
+      return () => this.listeners.delete(listener);
+    }
+    async publish(event) {
+      await this.open();
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          unsubscribe();
+          resolve(false);
+        }, this.timeoutMs);
+        const unsubscribe = this.listen((message) => {
+          if (message?.[0] !== "OK" || message?.[1] !== event.id) return;
+          clearTimeout(timer);
+          unsubscribe();
+          resolve(message[2] === true);
+        });
+        try {
+          this.ws.send(JSON.stringify(["EVENT", event]));
+        } catch {
+          clearTimeout(timer);
+          unsubscribe();
+          resolve(false);
+        }
+      });
+    }
+    async query(filter) {
+      await this.open();
+      const subscription = randomId();
+      return new Promise((resolve) => {
+        const events = [];
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          unsubscribe();
+          try {
+            this.ws?.send(JSON.stringify(["CLOSE", subscription]));
+          } catch {
+          }
+          resolve(events);
+        };
+        const timer = setTimeout(finish, this.timeoutMs);
+        const unsubscribe = this.listen((message) => {
+          if (message?.[0] === "EVENT" && message?.[1] === subscription) events.push(message[2]);
+          else if (message?.[0] === "EOSE" && message?.[1] === subscription || message?.[0] === "CLOSED" && message?.[1] === subscription || message?.[0] === "close") finish();
+        });
+        try {
+          this.ws.send(JSON.stringify(["REQ", subscription, filter]));
+        } catch {
+          finish();
+        }
+      });
+    }
+    close() {
+      this.listeners.clear();
+      try {
+        this.ws?.close();
+      } catch {
+      }
+      this.ws = null;
+      this.ready = null;
+    }
+  };
+  var RelayPool = class {
+    constructor({ relays = RELAY_SET, WebSocketImpl = globalThis.WebSocket, timeoutMs = 8e3 } = {}) {
+      this.relays = relays;
+      this.WebSocketImpl = WebSocketImpl;
+      this.timeoutMs = timeoutMs;
+      this.connections = /* @__PURE__ */ new Map();
+      this.lastPublish = { delivered: 0, relays: [] };
+      this.lastRead = { relays: 0, events: 0 };
+    }
+    connection(relay) {
+      const url = typeof relay === "string" ? relay : relay.url;
+      if (!this.connections.has(url)) {
+        this.connections.set(url, new RelayConnection(url, { WebSocketImpl: this.WebSocketImpl, timeoutMs: this.timeoutMs }));
+      }
+      return this.connections.get(url);
+    }
+    byRole(role) {
+      return this.relays.filter((relay) => typeof relay === "string" || relay.role === role);
+    }
+    async attemptPublish(relay, event) {
+      try {
+        const accepted = await this.connection(relay).publish(event);
+        return accepted ? typeof relay === "string" ? relay : relay.url : null;
+      } catch {
+        return null;
+      }
+    }
+    /** Publish to primaries; only dial fallbacks when fewer than two accepted. */
+    async publish(event) {
+      let accepted = (await Promise.all(this.byRole("primary").map((relay) => this.attemptPublish(relay, event)))).filter(Boolean);
+      if (accepted.length < 2) {
+        const fallback = (await Promise.all(this.byRole("fallback").map((relay) => this.attemptPublish(relay, event)))).filter(Boolean);
+        accepted = [.../* @__PURE__ */ new Set([...accepted, ...fallback])];
+      }
+      this.lastPublish = { delivered: accepted.length, relays: accepted };
+      return accepted;
+    }
+    async attemptQuery(relay, filter) {
+      try {
+        return await this.connection(relay).query(filter);
+      } catch {
+        return [];
+      }
+    }
+    /** Read from primaries and merge; fall back only when they yielded nothing. */
+    async query(filter) {
+      const collect = async (relays) => {
+        const lists = await Promise.all(relays.map((relay) => this.attemptQuery(relay, filter)));
+        const byId = /* @__PURE__ */ new Map();
+        for (const event of lists.flat()) if (event?.id) byId.set(event.id, event);
+        return [...byId.values()];
+      };
+      let events = await collect(this.byRole("primary"));
+      if (!events.length) events = await collect(this.byRole("fallback"));
+      this.lastRead = { relays: this.relays.length, events: events.length };
+      return events;
+    }
+    close() {
+      for (const connection of this.connections.values()) connection.close();
+      this.connections.clear();
+    }
+  };
+
+  // web/js/passkey.mjs
+  function passkeySupported() {
+    return typeof globalThis.navigator?.credentials?.create === "function" && typeof globalThis.navigator?.credentials?.get === "function" && typeof globalThis.PublicKeyCredential !== "undefined";
+  }
+  function relyingPartyId() {
+    return globalThis.location?.hostname || "localhost";
+  }
+  function randomChallenge() {
+    return randomBytes2(32);
+  }
+  function prfResults(credential) {
+    const results = credential?.getClientExtensionResults?.()?.prf?.results;
+    const first = results?.first;
+    if (!first) return null;
+    return new Uint8Array(first);
+  }
+  async function getPrf({ credentialId, prfSalt, rpId = relyingPartyId() }) {
+    const publicKey = {
+      challenge: randomChallenge(),
+      rpId,
+      userVerification: "required",
+      extensions: { prf: { eval: { first: base64UrlToBytes(prfSalt) } } }
+    };
+    if (credentialId) publicKey.allowCredentials = [{ type: "public-key", id: base64UrlToBytes(credentialId) }];
+    const credential = await navigator.credentials.get({ publicKey });
+    return credential ? prfResults(credential) : null;
+  }
+  async function createPasskey({ prfSalt, displayName = "Rudiment sync" }) {
+    if (!passkeySupported()) throw new Error("This browser does not support passkeys.");
+    const userId = randomBytes2(16);
+    const credential = await navigator.credentials.create({
+      publicKey: {
+        challenge: randomChallenge(),
+        rp: { id: relyingPartyId(), name: "Rudiment" },
+        user: { id: userId, name: displayName, displayName },
+        pubKeyCredParams: [
+          { type: "public-key", alg: -7 },
+          { type: "public-key", alg: -257 }
+        ],
+        authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
+        timeout: 6e4,
+        attestation: "none",
+        extensions: { prf: { eval: { first: base64UrlToBytes(prfSalt) } } }
+      }
+    });
+    if (!credential) throw new Error("No passkey was created.");
+    const credentialId = bytesToBase64Url(new Uint8Array(credential.rawId));
+    const prfOutput = prfResults(credential) ?? await getPrf({ credentialId, prfSalt });
+    return { credentialId, prfOutput };
+  }
+  async function getPasskey({ credentialId, prfSalt }) {
+    if (!passkeySupported()) throw new Error("This browser does not support passkeys.");
+    return { credentialId, prfOutput: await getPrf({ credentialId, prfSalt }) };
+  }
+
+  // web/js/sync-engine.mjs
+  var SYNC_PRF_SALT = bytesToBase64Url(utf8ToBytes("rudiment-sync-prf-v1"));
+  var SYNC_BATCH_SIZE = 20;
+  var RETRY_BASE_MS = 5e3;
+  var RETRY_MAX_MS = 5 * 60 * 1e3;
+  var DEBOUNCE_MS = 2e3;
+  var defaultStatus = () => ({
+    enabled: false,
+    state: "disabled",
+    lastSyncedAt: null,
+    pending: 0,
+    relayCount: RELAY_SET.length,
+    recoveryCode: null
+  });
+  var SyncEngine = class {
+    constructor({
+      storage,
+      relayFactory = () => new RelayPool(),
+      cryptoApi = { decryptPayload, encryptPayload, generateNostrKeypair, nostrPublicKey, prfLookupTag, secretToRecoveryCode, recoveryCodeToSecret, unwrapSecretKey, wrapSecretKey, buildNostrEvent, verifyNostrEvent },
+      passkeyApi = { createPasskey, getPasskey },
+      deviceId = "device",
+      now: now2 = () => Date.now(),
+      autoSync = true,
+      schedule = (fn, ms) => setTimeout(fn, ms),
+      cancel = (id) => clearTimeout(id),
+      onStatus = () => {
+      }
+    }) {
+      this.storage = storage;
+      this.relayFactory = relayFactory;
+      this.crypto = cryptoApi;
+      this.passkey = passkeyApi;
+      this.deviceId = deviceId;
+      this.now = now2;
+      this.autoSync = autoSync;
+      this.scheduleImpl = schedule;
+      this.cancelImpl = cancel;
+      this.onStatus = onStatus;
+      this.poolValue = null;
+      this.identity = null;
+      this.events = [];
+      this.cursor = 0;
+      this.published = /* @__PURE__ */ new Set();
+      this.timer = null;
+      this.running = null;
+      this.backoff = RETRY_BASE_MS;
+      this.status = defaultStatus();
+    }
+    snapshot() {
+      return { ...this.status };
+    }
+    setStatus(patch) {
+      this.status = { ...this.status, ...patch, pending: Math.max(0, this.events.length - this.published.size) };
+      this.onStatus(this.snapshot());
+    }
+    async init() {
+      this.identity = await this.storage.loadIdentity() ?? null;
+      this.events = mergeEventLog(await this.storage.loadEvents() ?? []);
+      this.cursor = await this.storage.loadCursor() ?? 0;
+      this.published = new Set(await this.storage.loadPublishedIds() ?? []);
+      if (this.identity) {
+        this.setStatus({ enabled: true, state: "idle" });
+        this.scheduleSync(0);
+      }
+      return this.snapshot();
+    }
+    nextLamport() {
+      return this.events.reduce((max, event) => Math.max(max, event.lamport ?? 0), 0) + 1;
+    }
+    /**
+     * Persist one immutable event and queue a quiet sync. Never rejects: a
+     * storage or relay problem must not interrupt practice.
+     */
+    async appendEvent(event) {
+      return this.appendEvents([event]);
+    }
+    /** Merge several events in one storage write (used by history import). */
+    async appendEvents(events) {
+      try {
+        this.events = mergeEventLog(this.events, events);
+        await this.storage.saveEvents(this.events);
+        this.scheduleSync(DEBOUNCE_MS);
+      } catch {
+        this.setStatus({ state: "offline" });
+      }
+      return this.events;
+    }
+    sessionEvent(record, profileId = null, lamport = this.nextLamport()) {
+      return {
+        id: `session:${record.id}`,
+        type: "session.completed",
+        subject: record.id,
+        deviceId: this.deviceId,
+        lamport,
+        recordedAt: record.endedAt,
+        schemaVersion: 1,
+        payload: { record, profileId }
+      };
+    }
+    /** Append a whole imported history in one storage write. */
+    async appendSessionRecords(records, profileId = null) {
+      const base = this.nextLamport();
+      return this.appendEvents(records.map((record, index) => this.sessionEvent(record, profileId, base + index)));
+    }
+    profileEvent(type, profile) {
+      return {
+        id: `${type}:${profile.id}:${this.now()}:${this.deviceId}`,
+        type,
+        subject: profile.id,
+        deviceId: this.deviceId,
+        lamport: this.nextLamport(),
+        recordedAt: new Date(this.now()).toISOString(),
+        schemaVersion: 1,
+        payload: { name: profile.name }
+      };
+    }
+    settingsEvent(key, value, profileId = null) {
+      const subject = `${profileId ?? "local"}:${key}`;
+      return {
+        id: `settings:${subject}:${this.now()}:${this.deviceId}`,
+        type: "settings.changed",
+        subject,
+        deviceId: this.deviceId,
+        lamport: this.nextLamport(),
+        recordedAt: new Date(this.now()).toISOString(),
+        schemaVersion: 1,
+        payload: { key, value, profileId }
+      };
+    }
+    scheduleSync(delay) {
+      if (!this.autoSync || !this.identity) return;
+      if (this.timer !== null) this.cancelImpl(this.timer);
+      this.timer = this.scheduleImpl(() => {
+        this.timer = null;
+        this.syncNow();
+      }, delay);
+    }
+    scheduleRetry() {
+      if (!this.autoSync || !this.identity) return;
+      this.scheduleSync(this.backoff);
+      this.backoff = Math.min(RETRY_MAX_MS, this.backoff * 2);
+    }
+    /**
+     * Start sync on this installation. One tap plus the passkey prompt; after
+     * this call the engine runs in the background. Returns the status snapshot.
+     */
+    async enable() {
+      if (this.identity) return this.syncNow();
+      try {
+        const created = await this.passkey.createPasskey({ prfSalt: SYNC_PRF_SALT });
+        const keypair = this.crypto.generateNostrKeypair();
+        const identity = {
+          version: 1,
+          prfSalt: SYNC_PRF_SALT,
+          credentialId: created.credentialId ?? null,
+          nostrPublicKey: keypair.publicKey,
+          secretKey: keypair.secretKey,
+          createdAt: new Date(this.now()).toISOString(),
+          recoveryOnly: !created.prfOutput
+        };
+        if (created.prfOutput) {
+          identity.prfTag = this.crypto.prfLookupTag(created.prfOutput);
+          identity.wrappedSecret = await this.crypto.wrapSecretKey(keypair.secretKey, created.prfOutput, SYNC_PRF_SALT);
+        } else {
+          identity.recoveryCode = this.crypto.secretToRecoveryCode(keypair.secretKey);
+        }
+        await this.storage.saveIdentity(identity);
+        this.identity = identity;
+        this.setStatus({ enabled: true, state: "idle", recoveryCode: identity.recoveryCode ?? null });
+        if (identity.wrappedSecret) await this.publishIdentityEnvelope(identity);
+        this.scheduleSync(0);
+      } catch (error) {
+        this.setStatus({ state: "offline", message: error?.message ?? String(error) });
+      }
+      return this.snapshot();
+    }
+    /** Publish the passkey-wrapped secret so a second device can find it. */
+    async publishIdentityEnvelope(identity) {
+      const content = JSON.stringify({ version: 1, prfSalt: identity.prfSalt, wrappedSecret: identity.wrappedSecret });
+      const event = this.crypto.buildNostrEvent({
+        secretKey: identity.secretKey,
+        tags: [["d", identity.prfTag], ["t", "rudiment-sync-identity"]],
+        content
+      });
+      await this.pool().publish(event);
+    }
+    /**
+     * Recovery/join on a new device: the same synced passkey unwraps the secret
+     * published by the first device, then the event log is merged from relays.
+     */
+    async join() {
+      try {
+        const assertion = await this.passkey.getPasskey({ prfSalt: SYNC_PRF_SALT });
+        if (!assertion.prfOutput) throw new Error("This passkey cannot unlock Rudiment sync. Use your recovery code instead.");
+        const tag = this.crypto.prfLookupTag(assertion.prfOutput);
+        const envelopes = await this.pool().query({ kinds: [30078], "#d": [tag], "#t": ["rudiment-sync-identity"], limit: 5 });
+        for (const envelope of envelopes) {
+          try {
+            const data = JSON.parse(envelope.content);
+            const secretKey = await this.crypto.unwrapSecretKey(data.wrappedSecret, assertion.prfOutput, data.prfSalt ?? SYNC_PRF_SALT);
+            const identity = {
+              version: 1,
+              prfSalt: data.prfSalt ?? SYNC_PRF_SALT,
+              credentialId: assertion.credentialId ?? null,
+              nostrPublicKey: this.crypto.nostrPublicKey(secretKey),
+              secretKey,
+              prfTag: tag,
+              wrappedSecret: data.wrappedSecret,
+              createdAt: new Date(this.now()).toISOString()
+            };
+            await this.storage.saveIdentity(identity);
+            this.identity = identity;
+            this.setStatus({ enabled: true, state: "idle" });
+            await this.syncNow();
+            return this.snapshot();
+          } catch {
+          }
+        }
+        throw new Error("No synced Rudiment data was found for this passkey.");
+      } catch (error) {
+        this.setStatus({ state: "offline", message: error?.message ?? String(error) });
+        return this.snapshot();
+      }
+    }
+    /** Join with the one-time recovery code shown when PRF was unavailable. */
+    async joinWithRecoveryCode(code) {
+      try {
+        const secretKey = this.crypto.recoveryCodeToSecret(code);
+        const identity = {
+          version: 1,
+          prfSalt: SYNC_PRF_SALT,
+          credentialId: null,
+          nostrPublicKey: this.crypto.nostrPublicKey(secretKey),
+          secretKey,
+          recoveryOnly: true,
+          createdAt: new Date(this.now()).toISOString()
+        };
+        await this.storage.saveIdentity(identity);
+        this.identity = identity;
+        this.setStatus({ enabled: true, state: "idle" });
+        await this.syncNow();
+        return this.snapshot();
+      } catch (error) {
+        this.setStatus({ state: "offline", message: error?.message ?? String(error) });
+        return this.snapshot();
+      }
+    }
+    /** Resolve when the current round (or an already-running one) finishes. */
+    syncNow() {
+      if (!this.identity) return Promise.resolve(this.snapshot());
+      if (this.running) return this.running;
+      this.running = this.runSync().finally(() => {
+        this.running = null;
+      });
+      return this.running;
+    }
+    async runSync() {
+      this.setStatus({ state: "syncing", message: null });
+      try {
+        const pool = this.pool();
+        await this.publishPending(pool);
+        await this.readRemote(pool);
+        this.backoff = RETRY_BASE_MS;
+        this.setStatus({ state: "idle", lastSyncedAt: new Date(this.now()).toISOString(), message: null });
+      } catch {
+        this.setStatus({ state: "offline", message: "Sync will retry automatically." });
+        this.scheduleRetry();
+      }
+      return this.snapshot();
+    }
+    pool() {
+      if (!this.poolValue) this.poolValue = this.relayFactory();
+      return this.poolValue;
+    }
+    async publishPending(pool) {
+      const pending = this.events.filter((event) => !this.published.has(event.id));
+      for (let start2 = 0; start2 < pending.length; start2 += SYNC_BATCH_SIZE) {
+        const batch = pending.slice(start2, start2 + SYNC_BATCH_SIZE).map(summarizeEvent);
+        const batchId = `batch:${batch[0].id}:${batch[batch.length - 1].id}:${batch.length}`;
+        const content = await this.crypto.encryptPayload(this.identity.secretKey, batch);
+        const event = this.crypto.buildNostrEvent({
+          secretKey: this.identity.secretKey,
+          tags: [["d", batchId], ["t", "rudiment-sync-event"]],
+          content
+        });
+        const accepted = await pool.publish(event);
+        if (accepted?.length) {
+          for (const entry of batch) this.published.add(entry.id);
+        }
+      }
+      if (pending.length) await this.storage.savePublishedIds([...this.published]);
+      this.setStatus({});
+    }
+    async readRemote(pool) {
+      const filter = { kinds: [30078], authors: [this.identity.nostrPublicKey], "#t": ["rudiment-sync-event"], limit: 500 };
+      if (this.cursor) filter.since = Math.max(0, this.cursor - 60);
+      const relayEvents = await pool.query(filter);
+      const remote = [];
+      for (const relayEvent of relayEvents) {
+        if (!this.crypto.verifyNostrEvent(relayEvent)) continue;
+        try {
+          const value = await this.crypto.decryptPayload(this.identity.secretKey, relayEvent.content);
+          for (const event of Array.isArray(value) ? value : [value]) if (event?.id) remote.push(event);
+          this.cursor = Math.max(this.cursor, relayEvent.created_at ?? 0);
+        } catch {
+        }
+      }
+      if (remote.length) {
+        const merged = mergeEventLog(this.events, remote);
+        if (merged.length !== this.events.length) {
+          this.events = merged;
+          await this.storage.saveEvents(merged);
+        }
+      }
+      await this.storage.saveCursor(this.cursor);
+      await this.storage.applyState(materializeEventLog(this.events));
+    }
+    close() {
+      if (this.timer !== null) this.cancelImpl(this.timer);
+      this.timer = null;
+      this.poolValue?.close?.();
+      this.poolValue = null;
+    }
+  };
+
   // web/js/bridge.js
   var DB_NAME = "rudiment";
-  var DB_VERSION = 3;
+  var DB_VERSION = 4;
   var STICKING_PLACEMENT = AnnotationVerticalJustify.BOTTOM;
   var SYSTEM_MARK_BASELINE_CLEARANCE = 24;
   var bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
@@ -44108,6 +45815,8 @@ var RudimentBridge = (() => {
     if (!db.objectStoreNames.contains("settings")) db.createObjectStore("settings", { keyPath: "key" });
     if (!db.objectStoreNames.contains("imports")) db.createObjectStore("imports", { keyPath: "hash" });
     if (!db.objectStoreNames.contains("profiles")) db.createObjectStore("profiles", { keyPath: "id" });
+    if (!db.objectStoreNames.contains("syncEvents")) db.createObjectStore("syncEvents", { keyPath: "id" });
+    if (!db.objectStoreNames.contains("syncIdentity")) db.createObjectStore("syncIdentity", { keyPath: "key" });
   }
   var dbPromise = openDB(DB_NAME, DB_VERSION, { upgrade: upgradeStores });
   var PROFILE_REGISTRY_KEY = "profileRegistry";
@@ -44314,6 +46023,7 @@ var RudimentBridge = (() => {
           await writeStore(profileDbPromise, "settings", (store) => store.put({ key: "app", value: personal }));
         }
       });
+      queueSettingsForSync(personal ?? global2, profiles.activeId);
     }));
   }
   async function loadSettings() {
@@ -44370,6 +46080,7 @@ var RudimentBridge = (() => {
         await tx.objectStore("sessions").put(session);
         await tx.objectStore("sessionDetails").put(detail);
         await tx.done;
+        recordSessionForSync(record, profiles.activeId);
       });
     })());
   }
@@ -44433,13 +46144,11 @@ var RudimentBridge = (() => {
       throw new Error("This file is not valid JSON.");
     }
     let parsed;
+    let importedSyncEvents = null;
     if (isSyncEventLog(payload)) {
       const log3 = parseSyncEventLog(payload);
-      const unsupported = log3.events.find((event) => event.type !== "session.completed");
-      if (unsupported) {
-        throw new Error(`This sync log contains "${unsupported.type}" events, which this version of Rudiment cannot import yet.`);
-      }
       parsed = { schemaVersion: log3.schemaVersion, records: materializeEventLog(log3.events).sessions };
+      importedSyncEvents = log3.events;
     } else {
       parsed = parseHistoryExport(text);
     }
@@ -44467,6 +46176,14 @@ var RudimentBridge = (() => {
           await details.put(detail);
         }
         await tx.done;
+        if (importedSyncEvents) {
+          try {
+            await withSync((engine) => engine.appendEvents(importedSyncEvents));
+            await applySyncedState(materializeEventLog(importedSyncEvents));
+          } catch {
+          }
+        }
+        recordImportedSessionsForSync(parsed.records, profiles.activeId);
         return { added, updated, unchanged, fileName: file.name, schemaVersion: parsed.schemaVersion };
       });
     })());
@@ -47441,6 +49158,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
               } catch {
               }
             }
+            queueProfileForSync("profile.created", { id, name });
             return registrySnapshot(value);
           } catch (error) {
             try {
@@ -47468,12 +49186,14 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     const db = await profileDb(id);
     db.close();
     await saveRegistry({ ...current, profiles: [...current.profiles, { id, name }] });
+    queueProfileForSync("profile.created", { id, name });
     return loadProfileRegistry();
   }
   async function renameProfile(id, name) {
     const current = await registry();
     if (!current?.multiUser) return null;
     await saveRegistry({ ...current, profiles: current.profiles.map((profile) => profile.id === id ? { ...profile, name } : profile) });
+    queueProfileForSync("profile.renamed", { id, name });
     return loadProfileRegistry();
   }
   function deleteProfile(id) {
@@ -47516,6 +49236,7 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
           }
           const remaining = latest.profiles.filter((profile) => profile.id !== id);
           await saveRegistry({ ...latest, profiles: remaining });
+          queueProfileForSync("profile.deleted", { id, name: latest.profiles.find((profile) => profile.id === id)?.name ?? "" });
           if (wasActive) {
             profiles.activeId = null;
             writeSessionProfile(null);
@@ -47526,6 +49247,174 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
         release();
       }
     });
+  }
+  var SYNC_IDENTITY_RECORD = "identity";
+  var SYNC_CURSOR_RECORD = "cursor";
+  var SYNC_PUBLISHED_RECORD = "published";
+  var SYNC_DEVICE_KEY = "rudiment-sync-device";
+  var syncEngine = null;
+  var lastSyncStatus = null;
+  function syncDeviceId() {
+    try {
+      let id = localStorage.getItem(SYNC_DEVICE_KEY);
+      if (!id) {
+        id = globalThis.crypto?.randomUUID?.() || `device-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        localStorage.setItem(SYNC_DEVICE_KEY, id);
+      }
+      return id;
+    } catch {
+      return "device";
+    }
+  }
+  async function syncMeta(key) {
+    return (await (await dbPromise).get("syncIdentity", key))?.value ?? null;
+  }
+  async function saveSyncMeta(key, value) {
+    const db = await dbPromise;
+    await db.put("syncIdentity", { key, value });
+  }
+  var syncStorage = {
+    loadIdentity: () => syncMeta(SYNC_IDENTITY_RECORD),
+    saveIdentity: (identity) => saveSyncMeta(SYNC_IDENTITY_RECORD, identity),
+    loadEvents: async () => {
+      const db = await dbPromise;
+      return db.getAll("syncEvents");
+    },
+    saveEvents: async (events) => {
+      const db = await dbPromise, tx = db.transaction("syncEvents", "readwrite");
+      for (const event of events) await tx.store.put(event);
+      await tx.done;
+    },
+    loadCursor: () => syncMeta(SYNC_CURSOR_RECORD),
+    saveCursor: (cursor) => saveSyncMeta(SYNC_CURSOR_RECORD, cursor),
+    loadPublishedIds: () => syncMeta(SYNC_PUBLISHED_RECORD),
+    savePublishedIds: (ids) => saveSyncMeta(SYNC_PUBLISHED_RECORD, ids),
+    applyState: (state) => applySyncedState(state)
+  };
+  var syncReady = (async () => {
+    syncEngine = new SyncEngine({
+      storage: syncStorage,
+      relayFactory: () => new RelayPool(),
+      deviceId: syncDeviceId(),
+      onStatus: (status) => {
+        lastSyncStatus = status;
+        try {
+          window.dispatchEvent(new CustomEvent("rudiment-sync-status", { detail: status }));
+        } catch {
+        }
+      }
+    });
+    await syncEngine.init();
+  })().catch(() => {
+  });
+  function withSync(task) {
+    return syncReady.then(() => syncEngine ? task(syncEngine) : void 0).catch(() => void 0);
+  }
+  async function syncAction(task) {
+    try {
+      await syncReady;
+      if (!syncEngine) throw new Error("Sync is not available in this browser.");
+      const result = await task(syncEngine);
+      return result ?? syncEngine.snapshot();
+    } catch (error) {
+      return { ...lastSyncStatus || { enabled: false, state: "offline" }, state: "offline", message: error?.message ?? String(error) };
+    }
+  }
+  function recordSessionForSync(record, profileId) {
+    withSync((engine) => engine.appendEvent(engine.sessionEvent(record, profileId)));
+  }
+  function recordImportedSessionsForSync(records, profileId) {
+    if (records?.length) withSync((engine) => engine.appendSessionRecords(records, profileId));
+  }
+  function queueProfileForSync(type, profile) {
+    withSync((engine) => engine.appendEvent(engine.profileEvent(type, profile)));
+  }
+  var pendingSettingEvents = /* @__PURE__ */ new Map();
+  var settingSyncTimer = null;
+  function queueSettingsForSync(settings, profileId) {
+    for (const [key, value] of Object.entries(settings || {})) pendingSettingEvents.set(`${profileId ?? "local"}:${key}`, { key, value, profileId });
+    if (settingSyncTimer !== null) return;
+    settingSyncTimer = setTimeout(() => {
+      const entries = [...pendingSettingEvents.values()];
+      pendingSettingEvents.clear();
+      settingSyncTimer = null;
+      withSync((engine) => engine.appendEvents(entries.map((entry) => engine.settingsEvent(entry.key, entry.value, entry.profileId))));
+    }, 3e3);
+  }
+  async function applySyncedState(state) {
+    if (!state) return;
+    const current = await registry();
+    if (current?.multiUser && Array.isArray(state.profiles)) {
+      const byId = new Map(current.profiles.map((profile) => [profile.id, profile]));
+      let changed = false;
+      for (const entry of state.profiles) {
+        if (entry.deleted) {
+          if (byId.delete(entry.id)) changed = true;
+        } else {
+          const existing = byId.get(entry.id), name = entry.name || existing?.name || "Player";
+          if (!existing || existing.name !== name) {
+            byId.set(entry.id, { id: entry.id, name });
+            changed = true;
+          }
+        }
+      }
+      if (changed) await saveRegistry({ ...current, profiles: [...byId.values()] });
+    }
+    const groups = /* @__PURE__ */ new Map();
+    for (const record of state.sessions || []) {
+      const profileId = state.sessionProfiles?.[record.id] ?? profiles.activeId ?? null;
+      if (!groups.has(profileId)) groups.set(profileId, []);
+      groups.get(profileId).push(record);
+    }
+    for (const [profileId, records] of groups) {
+      let promise;
+      if (profiles.multiUser && profileId && (profiles.registry?.profiles || []).some((profile) => profile.id === profileId)) promise = await profileDb(profileId);
+      else promise = await dataDb();
+      if (!promise) continue;
+      const db = await promise, tx = db.transaction(sessionStores, "readwrite");
+      for (const record of records) {
+        const existing = await tx.objectStore("sessions").get(record.id);
+        const full = existing ? joinSessionRecord(existing, await tx.objectStore("sessionDetails").get(record.id)) : null;
+        const { record: winner, action } = mergeSessionRecord(full, record);
+        if (action === "unchanged") continue;
+        const { session, detail } = splitSessionRecord(winner);
+        await tx.objectStore("sessions").put(session);
+        await tx.objectStore("sessionDetails").put(detail);
+      }
+      await tx.done;
+    }
+    for (const [subject, value] of Object.entries(state.settings || {})) {
+      const separator = subject.indexOf(":");
+      const profileId = separator > 0 ? subject.slice(0, separator) : null;
+      const key = separator > 0 ? subject.slice(separator + 1) : subject;
+      let promise = null;
+      if (profiles.multiUser && profileId && profileId !== "local" && (profiles.registry?.profiles || []).some((profile) => profile.id === profileId)) promise = await profileDb(profileId);
+      else if (!profiles.multiUser || profileId === profiles.activeId || profileId === "local" || !profileId) promise = await dataDb();
+      if (!promise) continue;
+      const db = await promise, tx = db.transaction("settings", "readwrite");
+      const saved = (await tx.store.get("app"))?.value || {};
+      if (saved[key] !== value) await tx.store.put({ key: "app", value: { ...saved, [key]: value } });
+      await tx.done;
+    }
+  }
+  function syncStatus() {
+    return {
+      enabled: false,
+      state: "disabled",
+      lastSyncedAt: null,
+      pending: 0,
+      ...lastSyncStatus || {},
+      relayCount: RELAY_SET.length,
+      passkeySupported: passkeySupported()
+    };
+  }
+  try {
+    window.addEventListener("online", () => withSync((engine) => engine.syncNow()));
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") withSync((engine) => engine.syncNow());
+    });
+    setInterval(() => withSync((engine) => engine.syncNow()), 10 * 60 * 1e3);
+  } catch {
   }
   window.rudiment = {
     bindPresentationSnapshot: (provider) => presentation.bind(provider),
@@ -47660,7 +49549,13 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     loadFavourites,
     saveFavourites,
     exportHistory,
-    importHistory
+    importHistory,
+    syncStatus,
+    enableSync: () => syncAction((engine) => engine.enable()),
+    joinSync: () => syncAction((engine) => engine.join()),
+    joinSyncWithRecoveryCode: (code) => syncAction((engine) => engine.joinWithRecoveryCode(code)),
+    syncNow: () => syncAction((engine) => engine.syncNow()),
+    syncRelaySet: () => RELAY_SET.map((relay) => ({ ...relay }))
   };
 })();
 /*! Bundled license information:
@@ -47942,4 +49837,10 @@ webmidi/dist/esm/webmidi.esm.js:
    * @extends EventEmitter
    * @license Apache-2.0
    *)
+
+@noble/secp256k1/index.js:
+  (*! noble-secp256k1 - MIT License (c) 2019 Paul Miller (paulmillr.com) *)
+
+@noble/hashes/utils.js:
+  (*! noble-hashes - MIT License (c) 2022 Paul Miller (paulmillr.com) *)
 */
