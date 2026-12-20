@@ -43875,6 +43875,29 @@ var RudimentBridge = (() => {
     return !adopted && countBeats > 0 && elapsedBeats < countBeats;
   }
 
+  // web/js/metronome-lights.mjs
+  function metronomeSteps(meter, subdivision) {
+    return Math.max(1, Math.round(meter)) * Math.max(1, Math.round(subdivision));
+  }
+  function metronomeStepIndex(step, meter, subdivision) {
+    const total = metronomeSteps(meter, subdivision);
+    return (Math.round(step) % total + total) % total;
+  }
+  function isMetronomeMainBeat(step, subdivision) {
+    const steps = Math.max(1, Math.round(subdivision));
+    return (Math.round(step) % steps + steps) % steps === 0;
+  }
+  function metronomeIndicator(step, meter, subdivision) {
+    const steps = Math.max(1, Math.round(subdivision));
+    const index = metronomeStepIndex(step, meter, subdivision);
+    return {
+      index,
+      group: Math.floor(index / steps),
+      stepWithinBeat: index % steps,
+      main: index % steps === 0
+    };
+  }
+
   // web/js/bridge.js
   var DB_NAME = "rudiment";
   var DB_VERSION = 4;
@@ -44581,18 +44604,19 @@ var RudimentBridge = (() => {
     },
     schedule(performanceTime, beat, meter, subdivision) {
       if (!(diagnostics.metronomeVisual || diagnostics.metronomePulses)) return;
-      const step = Math.round(beat * Math.max(1, subdivision));
-      const event = { performanceTime, beat, meter: Math.max(1, Math.round(meter)), step };
+      const subdivisionSteps = Math.max(1, Math.round(subdivision));
+      const step = Math.round(beat * subdivisionSteps);
+      const event = { performanceTime, beat, meter: Math.max(1, Math.round(meter)), step, subdivision: subdivisionSteps };
       if (diagnostics.metronomePulses && performanceProfile.enabled) this.pending.push(event);
       if (step !== this.lastArmedStep) {
         this.lastArmedStep = step;
-        const onBeat = Number.isInteger(beat);
+        const onBeat = isMetronomeMainBeat(step, subdivisionSteps);
         if (diagnostics.metronomePulses && onBeat) {
           const pulseStart = performanceProfile.enabled ? performance.now() : 0;
           this.armPulse(event);
           if (pulseStart) performanceProfile.record("metronome_pulse_arm_ms", performance.now() - pulseStart);
         }
-        if (diagnostics.metronomeVisual && onBeat) {
+        if (diagnostics.metronomeVisual) {
           const lightStart = performanceProfile.enabled ? performance.now() : 0;
           this.armLights(event);
           if (lightStart) performanceProfile.record("metronome_lights_arm_ms", performance.now() - lightStart);
@@ -44602,8 +44626,8 @@ var RudimentBridge = (() => {
     armPulse(event) {
       const root = this.metronomeRoot();
       if (!root) return;
-      const dots = this.beatDots(root);
-      const index = (Math.floor(event.beat) % event.meter + event.meter) % event.meter;
+      const dots = this.beatDots(root, event.meter, event.subdivision);
+      const index = metronomeIndicator(event.step, event.meter, event.subdivision).index;
       const dot = dots[index];
       if (!dot) return;
       if (!dot.pulseAnimation) {
@@ -44620,9 +44644,17 @@ var RudimentBridge = (() => {
       }
       if (glow) glow.glowAnimation.startTime = event.performanceTime;
     },
-    beatDots(root) {
-      if (!this.dots?.[0]?.isConnected) {
+    beatDots(root, meter, subdivision) {
+      const key = `${Math.max(1, Math.round(meter))}:${Math.max(1, Math.round(subdivision))}`;
+      if (!this.dots?.[0]?.isConnected || this.dotsKey !== key) {
+        if (this.dots) this.dots.forEach((dot) => {
+          dot.classList.remove("current");
+          dot.lightAnimation?.cancel();
+          dot.lightAnimation = null;
+          dot.lightDirection = null;
+        });
         this.dots = [...root.querySelectorAll(".visual-metronome-beats i")];
+        this.dotsKey = key;
         this.lastLitIndex = null;
       }
       return this.dots;
@@ -44630,8 +44662,8 @@ var RudimentBridge = (() => {
     armLights(event) {
       const root = this.metronomeRoot();
       if (!root) return;
-      const dots = this.beatDots(root);
-      const index = (event.beat % event.meter + event.meter) % event.meter;
+      const dots = this.beatDots(root, event.meter, event.subdivision);
+      const index = metronomeIndicator(event.step, event.meter, event.subdivision).index;
       if (!dots[index] || index === this.lastLitIndex) return;
       if (this.lastLitIndex != null) this.lightTransition(dots[this.lastLitIndex], false, event.performanceTime);
       this.lightTransition(dots[index], true, event.performanceTime);
@@ -44724,6 +44756,7 @@ var RudimentBridge = (() => {
       this.lastArmedStep = null;
       this.lastDisplayBeat = null;
       this.dots = null;
+      this.dotsKey = null;
       this.lastLitIndex = null;
       const root = this.metronomeRoot();
       if (!root) return;
@@ -44758,6 +44791,7 @@ var RudimentBridge = (() => {
       this.lastArmedStep = null;
       this.lastDisplayBeat = null;
       this.dots = null;
+      this.dotsKey = null;
       this.lastLitIndex = null;
       const root = this.metronomeRoot();
       if (!root) return;
