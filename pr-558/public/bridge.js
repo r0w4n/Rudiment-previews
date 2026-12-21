@@ -43904,13 +43904,104 @@ var RudimentBridge = (() => {
   }
   var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
   var isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);
-  var isCount = (value) => Number.isInteger(value) && value >= 0;
+  var U32_MAX = 4294967295;
+  var U8_MAX = 255;
+  var isBoundedCount = (value, max) => Number.isInteger(value) && value >= 0 && value <= max;
+  var isCount = (value) => isBoundedCount(value, U32_MAX);
+  var isU8 = (value) => isBoundedCount(value, U8_MAX);
   var INPUT_MODES = /* @__PURE__ */ new Set(["demo", "midi"]);
   var APP_MODES = /* @__PURE__ */ new Set(["practice", "performance"]);
-  function validateOptionalNumber(value, field, label) {
-    if (value !== void 0 && value !== null && !isFiniteNumber(value)) {
+  var INPUT_SOURCES = /* @__PURE__ */ new Set(["demo", "midi"]);
+  var INSTRUMENTS = /* @__PURE__ */ new Set([
+    "snare",
+    "kick",
+    "closed_hat",
+    "open_hat",
+    "pedal_hat",
+    "ride",
+    "crash",
+    "tom",
+    "tom1",
+    "tom2",
+    "tom3",
+    "other_percussion",
+    "unknown"
+  ]);
+  var ARTICULATIONS = /* @__PURE__ */ new Set([
+    "unspecified",
+    "center",
+    "rim",
+    "closed",
+    "open",
+    "pedal",
+    "snare_wires_on",
+    "snare_wires_off"
+  ]);
+  var JUDGEMENTS = /* @__PURE__ */ new Set([
+    "perfect",
+    "good",
+    "on_time",
+    "early",
+    "late",
+    "missed",
+    "extra",
+    "wrong_instrument"
+  ]);
+  function validateOptional(value, isValid, field, label) {
+    if (value !== void 0 && value !== null && !isValid(value)) {
       throw new Error(`${label} has an invalid ${field}.`);
     }
+  }
+  function validateOptionalNumber(value, field, label) {
+    validateOptional(value, isFiniteNumber, field, label);
+  }
+  function validateHitResult(result, label) {
+    if (!isObject2(result)) {
+      throw new Error(`${label} has an invalid session summary result.`);
+    }
+    if (!isFiniteNumber(result.window_ms)) {
+      throw new Error(`${label} has an invalid session summary result (window_ms).`);
+    }
+    if (!INSTRUMENTS.has(result.instrument)) {
+      throw new Error(`${label} has an invalid session summary result (instrument).`);
+    }
+    if (!JUDGEMENTS.has(result.judgement)) {
+      throw new Error(`${label} has an invalid session summary result (judgement).`);
+    }
+    validateOptional(result.expected_id, (value) => typeof value === "string", "result expected_id", label);
+    for (const field of [
+      "expected_beat",
+      "expected_timestamp_ms",
+      "observed_ms",
+      "actual_timestamp_ms",
+      "error_ms"
+    ]) {
+      validateOptionalNumber(result[field], `result ${field}`, label);
+    }
+    validateOptional(result.midi_note, isU8, "result midi_note", label);
+    validateOptional(result.excellent, (value) => typeof value === "boolean", "result excellent", label);
+    validateOptionalNumber(result.note_score, "result note_score", label);
+    validateOptional(result.missed, (value) => typeof value === "boolean", "result missed", label);
+  }
+  function validateObservedHit(hit, label) {
+    if (!isObject2(hit)) {
+      throw new Error(`${label} has an invalid observed hit.`);
+    }
+    if (!isFiniteNumber(hit.timestamp_ms)) {
+      throw new Error(`${label} has an invalid observed hit (timestamp_ms).`);
+    }
+    if (!INSTRUMENTS.has(hit.instrument)) {
+      throw new Error(`${label} has an invalid observed hit (instrument).`);
+    }
+    validateOptional(hit.articulation, (value) => ARTICULATIONS.has(value), "observed articulation", label);
+    if (!isU8(hit.velocity)) {
+      throw new Error(`${label} has an invalid observed hit (velocity).`);
+    }
+    if (!INPUT_SOURCES.has(hit.source)) {
+      throw new Error(`${label} has an invalid observed hit (source).`);
+    }
+    validateOptional(hit.raw_note, isU8, "observed raw_note", label);
+    validateOptional(hit.raw_channel, isU8, "observed raw_channel", label);
   }
   function validateSessionSummary(summary, label) {
     if (!isObject2(summary)) {
@@ -43924,9 +44015,10 @@ var RudimentBridge = (() => {
     if (typeof summary.scoring_version !== "string") {
       throw new Error(`${label} has an incomplete session summary (scoring_version).`);
     }
-    if (!Array.isArray(summary.results) || !summary.results.every(isObject2)) {
+    if (!Array.isArray(summary.results)) {
       throw new Error(`${label} has an invalid session summary results.`);
     }
+    summary.results.forEach((result, index) => validateHitResult(result, `${label} (result ${index + 1})`));
     for (const field of [
       "score",
       "mean_abs_error_ms",
@@ -43945,7 +44037,7 @@ var RudimentBridge = (() => {
         throw new Error(`${label} has invalid session aggregates (${field}).`);
       }
     }
-    if (typeof aggregates.mastery !== "boolean" || !isCount(aggregates.stars)) {
+    if (typeof aggregates.mastery !== "boolean" || !isU8(aggregates.stars)) {
       throw new Error(`${label} has invalid session aggregates.`);
     }
   }
@@ -43991,8 +44083,13 @@ var RudimentBridge = (() => {
       throw new Error(`${label} has invalid timing settings.`);
     }
     validateSessionSummary(record.summary, label);
-    if (record.observed !== void 0 && (!Array.isArray(record.observed) || !record.observed.every(isObject2))) {
-      throw new Error(`${label} has invalid observed hits.`);
+    if (record.observed !== void 0) {
+      if (!Array.isArray(record.observed)) {
+        throw new Error(`${label} has invalid observed hits.`);
+      }
+      record.observed.forEach(
+        (hit, index2) => validateObservedHit(hit, `${label} (observed ${index2 + 1})`)
+      );
     }
     if (record.aggregates !== void 0 && record.aggregates !== null) {
       validateAggregates(record.aggregates, label);
