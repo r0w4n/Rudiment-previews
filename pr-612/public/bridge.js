@@ -17633,236 +17633,6 @@ var RudimentBridge = (() => {
   var Draw = getContext().draw;
   var context = getContext();
 
-  // node_modules/idb/build/index.js
-  var instanceOfAny = (object, constructors) => constructors.some((c) => object instanceof c);
-  var idbProxyableTypes;
-  var cursorAdvanceMethods;
-  function getIdbProxyableTypes() {
-    return idbProxyableTypes || (idbProxyableTypes = [
-      IDBIndex,
-      IDBObjectStore,
-      IDBCursor,
-      IDBDatabase,
-      IDBTransaction
-    ]);
-  }
-  function getCursorAdvanceMethods() {
-    return cursorAdvanceMethods || (cursorAdvanceMethods = ["advance", "continue", "continuePrimaryKey"].map((method) => IDBCursor.prototype[method]));
-  }
-  var transactionDoneMap = /* @__PURE__ */ new WeakMap();
-  var transformCache = /* @__PURE__ */ new WeakMap();
-  var reverseTransformCache = /* @__PURE__ */ new WeakMap();
-  function promisifyRequest(request) {
-    const promise = new Promise((resolve, reject) => {
-      const unlisten = () => {
-        request.removeEventListener("success", success);
-        request.removeEventListener("error", error);
-      };
-      const success = () => {
-        resolve(wrap(request.result));
-        unlisten();
-      };
-      const error = () => {
-        reject(request.error);
-        unlisten();
-      };
-      request.addEventListener("success", success);
-      request.addEventListener("error", error);
-    });
-    reverseTransformCache.set(promise, request);
-    return promise;
-  }
-  function cacheDonePromiseForTransaction(tx) {
-    if (transactionDoneMap.has(tx))
-      return;
-    const done = new Promise((resolve, reject) => {
-      const unlisten = () => {
-        tx.removeEventListener("complete", complete);
-        tx.removeEventListener("error", error);
-        tx.removeEventListener("abort", error);
-      };
-      const complete = () => {
-        resolve();
-        unlisten();
-      };
-      const error = () => {
-        reject(tx.error || new DOMException("AbortError", "AbortError"));
-        unlisten();
-      };
-      tx.addEventListener("complete", complete);
-      tx.addEventListener("error", error);
-      tx.addEventListener("abort", error);
-    });
-    transactionDoneMap.set(tx, done);
-  }
-  var idbProxyTraps = {
-    get(target, prop, receiver) {
-      if (target instanceof IDBTransaction) {
-        if (prop === "done")
-          return transactionDoneMap.get(target);
-        if (prop === "store") {
-          return receiver.objectStoreNames[1] ? void 0 : receiver.objectStore(receiver.objectStoreNames[0]);
-        }
-      }
-      return wrap(target[prop]);
-    },
-    set(target, prop, value) {
-      target[prop] = value;
-      return true;
-    },
-    has(target, prop) {
-      if (target instanceof IDBTransaction && (prop === "done" || prop === "store")) {
-        return true;
-      }
-      return prop in target;
-    }
-  };
-  function replaceTraps(callback) {
-    idbProxyTraps = callback(idbProxyTraps);
-  }
-  function wrapFunction(func) {
-    if (getCursorAdvanceMethods().includes(func)) {
-      return function(...args) {
-        func.apply(unwrap(this), args);
-        return wrap(this.request);
-      };
-    }
-    return function(...args) {
-      return wrap(func.apply(unwrap(this), args));
-    };
-  }
-  function transformCachableValue(value) {
-    if (typeof value === "function")
-      return wrapFunction(value);
-    if (value instanceof IDBTransaction)
-      cacheDonePromiseForTransaction(value);
-    if (instanceOfAny(value, getIdbProxyableTypes()))
-      return new Proxy(value, idbProxyTraps);
-    return value;
-  }
-  function wrap(value) {
-    if (value instanceof IDBRequest)
-      return promisifyRequest(value);
-    if (transformCache.has(value))
-      return transformCache.get(value);
-    const newValue = transformCachableValue(value);
-    if (!Object.is(newValue, value)) {
-      transformCache.set(value, newValue);
-      reverseTransformCache.set(newValue, value);
-    }
-    return newValue;
-  }
-  var unwrap = (value) => reverseTransformCache.get(value);
-  function openDB(name, version2, { blocked, upgrade, blocking, terminated } = {}) {
-    const request = indexedDB.open(name, version2);
-    const openPromise = wrap(request);
-    if (upgrade) {
-      request.addEventListener("upgradeneeded", (event) => {
-        upgrade(wrap(request.result), event.oldVersion, event.newVersion, wrap(request.transaction), event);
-      });
-    }
-    if (blocked) {
-      request.addEventListener("blocked", (event) => blocked(
-        // Casting due to https://github.com/microsoft/TypeScript-DOM-lib-generator/pull/1405
-        event.oldVersion,
-        event.newVersion,
-        event
-      ));
-    }
-    openPromise.then((db) => {
-      if (terminated)
-        db.addEventListener("close", () => terminated());
-      if (blocking) {
-        db.addEventListener("versionchange", (event) => blocking(event.oldVersion, event.newVersion, event));
-      }
-    }).catch(() => {
-    });
-    return openPromise;
-  }
-  var readMethods = ["get", "getKey", "getAll", "getAllKeys", "count"];
-  var writeMethods = ["put", "add", "delete", "clear"];
-  var cachedMethods = {};
-  function getMethod(target, prop) {
-    if (!(target instanceof IDBDatabase && !(prop in target) && typeof prop === "string")) {
-      return;
-    }
-    if (cachedMethods[prop])
-      return cachedMethods[prop];
-    const targetFuncName = prop.replace(/FromIndex$/, "");
-    const useIndex = prop !== targetFuncName;
-    const isWrite = writeMethods.includes(targetFuncName);
-    if (
-      // Bail if the target doesn't exist on the target. Eg, getAll isn't in Edge.
-      !(targetFuncName in (useIndex ? IDBIndex : IDBObjectStore).prototype) || !(isWrite || readMethods.includes(targetFuncName))
-    ) {
-      return;
-    }
-    const method = async function(storeName, ...args) {
-      const tx = this.transaction(storeName, isWrite ? "readwrite" : "readonly");
-      let target2 = tx.store;
-      if (useIndex)
-        target2 = target2.index(args.shift());
-      return (await Promise.all([
-        target2[targetFuncName](...args),
-        isWrite && tx.done
-      ]))[0];
-    };
-    return cachedMethods[prop] = method;
-  }
-  replaceTraps((oldTraps) => ({
-    ...oldTraps,
-    get: (target, prop, receiver) => getMethod(target, prop) || oldTraps.get(target, prop, receiver),
-    has: (target, prop) => !!getMethod(target, prop) || oldTraps.has(target, prop)
-  }));
-  var advanceMethodProps = ["advance", "continue", "continuePrimaryKey"];
-  var methodMap = {};
-  var advanceResults = /* @__PURE__ */ new WeakMap();
-  var ittrProxiedCursorToOriginalProxy = /* @__PURE__ */ new WeakMap();
-  var cursorIteratorTraps = {
-    get(target, prop) {
-      if (!advanceMethodProps.includes(prop))
-        return target[prop];
-      let cachedFunc = methodMap[prop];
-      if (!cachedFunc) {
-        cachedFunc = methodMap[prop] = function(...args) {
-          advanceResults.set(this, ittrProxiedCursorToOriginalProxy.get(this)[prop](...args));
-        };
-      }
-      return cachedFunc;
-    }
-  };
-  async function* iterate(...args) {
-    let cursor = this;
-    if (!(cursor instanceof IDBCursor)) {
-      cursor = await cursor.openCursor(...args);
-    }
-    if (!cursor)
-      return;
-    cursor = cursor;
-    const proxiedCursor = new Proxy(cursor, cursorIteratorTraps);
-    ittrProxiedCursorToOriginalProxy.set(proxiedCursor, cursor);
-    reverseTransformCache.set(proxiedCursor, unwrap(cursor));
-    while (cursor) {
-      yield proxiedCursor;
-      cursor = await (advanceResults.get(proxiedCursor) || cursor.continue());
-      advanceResults.delete(proxiedCursor);
-    }
-  }
-  function isIteratorProp(target, prop) {
-    return prop === Symbol.asyncIterator && instanceOfAny(target, [IDBIndex, IDBObjectStore, IDBCursor]) || prop === "iterate" && instanceOfAny(target, [IDBIndex, IDBObjectStore]);
-  }
-  replaceTraps((oldTraps) => ({
-    ...oldTraps,
-    get(target, prop, receiver) {
-      if (isIteratorProp(target, prop))
-        return iterate;
-      return oldTraps.get(target, prop, receiver);
-    },
-    has(target, prop) {
-      return isIteratorProp(target, prop) || oldTraps.has(target, prop);
-    }
-  }));
-
   // node_modules/vexflow/build/esm/src/util.js
   var RuntimeError = class extends Error {
     constructor(code, message = "") {
@@ -18627,8 +18397,8 @@ var RudimentBridge = (() => {
     static getDefaultRegistry() {
       return _Registry.defaultRegistry;
     }
-    static enableDefaultRegistry(registry2) {
-      _Registry.defaultRegistry = registry2;
+    static enableDefaultRegistry(registry) {
+      _Registry.defaultRegistry = registry;
     }
     static disableDefaultRegistry() {
       _Registry.defaultRegistry = void 0;
@@ -18846,8 +18616,8 @@ var RudimentBridge = (() => {
       });
       return this;
     }
-    onRegister(registry2) {
-      this.registry = registry2;
+    onRegister(registry) {
+      this.registry = registry;
       return this;
     }
     isRendered() {
@@ -35861,28 +35631,6 @@ var RudimentBridge = (() => {
     };
   }
 
-  // web/js/session-history.mjs
-  var OBSERVED_HIT_BYTES = 525;
-  var RESULT_NOTE_BYTES = 377;
-  function estimateDetailBytes(record) {
-    const observed = record?.observed?.length ?? 0;
-    const results = record?.summary?.results?.length ?? 0;
-    return observed * OBSERVED_HIT_BYTES + results * RESULT_NOTE_BYTES;
-  }
-  function splitSessionRecord(record) {
-    const { observed = [], summary = {}, ...metadata } = record;
-    const { results = [], ...summaryAggregates } = summary;
-    return {
-      session: { ...metadata, observed: [], summary: { ...summaryAggregates, results: [] } },
-      detail: { id: record.id, observed, results }
-    };
-  }
-  function joinSessionRecord(session, detail) {
-    const observed = detail?.observed ?? session.observed ?? [];
-    const results = detail?.results ?? session.summary?.results ?? [];
-    return { ...session, observed, summary: { ...session.summary, results } };
-  }
-
   // web/js/count-in-origin.mjs
   function countInOriginAudioTime({ changeTime, transportBeatsAtChange, countBeats, bpm }) {
     const remaining = countBeats - transportBeatsAtChange;
@@ -35891,266 +35639,6 @@ var RudimentBridge = (() => {
   }
   function countInOriginNeedsReprojection({ elapsedBeats, countBeats, adopted }) {
     return !adopted && countBeats > 0 && elapsedBeats < countBeats;
-  }
-
-  // web/js/history-import.mjs
-  var HISTORY_EXPORT_SCHEMA_VERSION = 1;
-  var SESSION_SCHEMA_VERSION = 1;
-  var MAX_HISTORY_RECORDS = 1e5;
-  var compareText = (left, right) => left < right ? -1 : left > right ? 1 : 0;
-  function stableStringify(value) {
-    if (value === void 0) return "null";
-    if (value === null || typeof value !== "object") return JSON.stringify(value);
-    if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
-    const entries = Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`);
-    return `{${entries.join(",")}}`;
-  }
-  var detailCount = (record) => (record?.observed?.length ?? 0) + (record?.summary?.results?.length ?? 0);
-  function compareSessionRecords(left, right) {
-    const ended = compareText(String(left?.endedAt ?? ""), String(right?.endedAt ?? ""));
-    if (ended !== 0) return ended;
-    const detail = detailCount(left) - detailCount(right);
-    if (detail !== 0) return detail;
-    return compareText(stableStringify(left), stableStringify(right));
-  }
-  function mergeSessionRecord(existing, incoming) {
-    if (!existing) return { record: incoming, action: "added" };
-    if (compareSessionRecords(existing, incoming) >= 0) {
-      return { record: existing, action: "unchanged" };
-    }
-    return { record: incoming, action: "updated" };
-  }
-  var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-  var isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);
-  var U32_MAX = 4294967295;
-  var U8_MAX = 255;
-  var isBoundedCount = (value, max) => Number.isInteger(value) && value >= 0 && value <= max;
-  var isCount = (value) => isBoundedCount(value, U32_MAX);
-  var isU8 = (value) => isBoundedCount(value, U8_MAX);
-  var INPUT_MODES = /* @__PURE__ */ new Set(["demo", "midi"]);
-  var APP_MODES = /* @__PURE__ */ new Set(["practice", "performance"]);
-  var INPUT_SOURCES = /* @__PURE__ */ new Set(["demo", "midi"]);
-  var INSTRUMENTS = /* @__PURE__ */ new Set([
-    "snare",
-    "kick",
-    "closed_hat",
-    "open_hat",
-    "pedal_hat",
-    "ride",
-    "crash",
-    "tom",
-    "tom1",
-    "tom2",
-    "tom3",
-    "other_percussion",
-    "unknown"
-  ]);
-  var ARTICULATIONS = /* @__PURE__ */ new Set([
-    "unspecified",
-    "center",
-    "rim",
-    "closed",
-    "open",
-    "pedal",
-    "snare_wires_on",
-    "snare_wires_off"
-  ]);
-  var JUDGEMENTS = /* @__PURE__ */ new Set([
-    "perfect",
-    "good",
-    "on_time",
-    "early",
-    "late",
-    "missed",
-    "extra",
-    "wrong_instrument"
-  ]);
-  function validateOptional(value, isValid, field, label) {
-    if (value !== void 0 && value !== null && !isValid(value)) {
-      throw new Error(`${label} has an invalid ${field}.`);
-    }
-  }
-  function validateOptionalNumber(value, field, label) {
-    validateOptional(value, isFiniteNumber, field, label);
-  }
-  function validateHitResult(result, label) {
-    if (!isObject2(result)) {
-      throw new Error(`${label} has an invalid session summary result.`);
-    }
-    if (!isFiniteNumber(result.window_ms)) {
-      throw new Error(`${label} has an invalid session summary result (window_ms).`);
-    }
-    if (!INSTRUMENTS.has(result.instrument)) {
-      throw new Error(`${label} has an invalid session summary result (instrument).`);
-    }
-    if (!JUDGEMENTS.has(result.judgement)) {
-      throw new Error(`${label} has an invalid session summary result (judgement).`);
-    }
-    validateOptional(result.expected_id, (value) => typeof value === "string", "result expected_id", label);
-    for (const field of [
-      "expected_beat",
-      "expected_timestamp_ms",
-      "observed_ms",
-      "actual_timestamp_ms",
-      "error_ms"
-    ]) {
-      validateOptionalNumber(result[field], `result ${field}`, label);
-    }
-    validateOptional(result.midi_note, isU8, "result midi_note", label);
-    validateOptional(result.excellent, (value) => typeof value === "boolean", "result excellent", label);
-    validateOptionalNumber(result.note_score, "result note_score", label);
-    validateOptional(result.missed, (value) => typeof value === "boolean", "result missed", label);
-  }
-  function validateObservedHit(hit, label) {
-    if (!isObject2(hit)) {
-      throw new Error(`${label} has an invalid observed hit.`);
-    }
-    if (!isFiniteNumber(hit.timestamp_ms)) {
-      throw new Error(`${label} has an invalid observed hit (timestamp_ms).`);
-    }
-    if (!INSTRUMENTS.has(hit.instrument)) {
-      throw new Error(`${label} has an invalid observed hit (instrument).`);
-    }
-    validateOptional(hit.articulation, (value) => ARTICULATIONS.has(value), "observed articulation", label);
-    if (!isU8(hit.velocity)) {
-      throw new Error(`${label} has an invalid observed hit (velocity).`);
-    }
-    if (!INPUT_SOURCES.has(hit.source)) {
-      throw new Error(`${label} has an invalid observed hit (source).`);
-    }
-    validateOptional(hit.raw_note, isU8, "observed raw_note", label);
-    validateOptional(hit.raw_channel, isU8, "observed raw_channel", label);
-  }
-  function validateSessionSummary(summary, label) {
-    if (!isObject2(summary)) {
-      throw new Error(`${label} has no session summary.`);
-    }
-    for (const field of ["matched", "expected", "missed", "extras", "wrong_instrument"]) {
-      if (!isCount(summary[field])) {
-        throw new Error(`${label} has an incomplete session summary (${field}).`);
-      }
-    }
-    if (typeof summary.scoring_version !== "string") {
-      throw new Error(`${label} has an incomplete session summary (scoring_version).`);
-    }
-    if (!Array.isArray(summary.results)) {
-      throw new Error(`${label} has an invalid session summary results.`);
-    }
-    summary.results.forEach((result, index) => validateHitResult(result, `${label} (result ${index + 1})`));
-    for (const field of [
-      "score",
-      "mean_abs_error_ms",
-      "signed_mean_error_ms",
-      "timing_consistency_ms"
-    ]) {
-      validateOptionalNumber(summary[field], `session summary ${field}`, label);
-    }
-  }
-  function validateAggregates(aggregates, label) {
-    if (!isObject2(aggregates)) {
-      throw new Error(`${label} has invalid session aggregates.`);
-    }
-    for (const field of ["perfect", "good", "early", "late"]) {
-      if (!isCount(aggregates[field])) {
-        throw new Error(`${label} has invalid session aggregates (${field}).`);
-      }
-    }
-    if (typeof aggregates.mastery !== "boolean" || !isU8(aggregates.stars)) {
-      throw new Error(`${label} has invalid session aggregates.`);
-    }
-  }
-  function validateSessionRecord(record, index) {
-    const label = `Record ${index + 1}`;
-    if (!isObject2(record)) {
-      throw new Error(`${label} is not a session record.`);
-    }
-    if (typeof record.id !== "string" || !record.id.trim()) {
-      throw new Error(`${label} has no session id.`);
-    }
-    if (typeof record.endedAt !== "string" || Number.isNaN(Date.parse(record.endedAt))) {
-      throw new Error(`${label} has no valid completion time.`);
-    }
-    const version2 = record.schemaVersion === void 0 ? 0 : record.schemaVersion;
-    if (!Number.isInteger(version2) || version2 < 0 || version2 > 255) {
-      throw new Error(`${label} has an invalid session schema version.`);
-    }
-    if (version2 > SESSION_SCHEMA_VERSION) {
-      throw new Error(
-        `${label} uses session format ${version2}, which this version of Rudiment does not understand. Update Rudiment and try again.`
-      );
-    }
-    if (typeof record.exerciseId !== "string") {
-      throw new Error(`${label} has no exercise id.`);
-    }
-    if (typeof record.exerciseTitle !== "string") {
-      throw new Error(`${label} has no exercise title.`);
-    }
-    if (record.exerciseHash !== void 0 && typeof record.exerciseHash !== "string") {
-      throw new Error(`${label} has an invalid exercise hash.`);
-    }
-    if (!isFiniteNumber(record.bpm)) {
-      throw new Error(`${label} has an invalid tempo.`);
-    }
-    if (!INPUT_MODES.has(record.inputMode)) {
-      throw new Error(`${label} has an invalid input mode.`);
-    }
-    if (typeof record.scoringVersion !== "string") {
-      throw new Error(`${label} has no scoring version.`);
-    }
-    if (!isFiniteNumber(record.toleranceMs) || !isFiniteNumber(record.latencyMs)) {
-      throw new Error(`${label} has invalid timing settings.`);
-    }
-    validateSessionSummary(record.summary, label);
-    if (record.observed !== void 0) {
-      if (!Array.isArray(record.observed)) {
-        throw new Error(`${label} has invalid observed hits.`);
-      }
-      record.observed.forEach(
-        (hit, index2) => validateObservedHit(hit, `${label} (observed ${index2 + 1})`)
-      );
-    }
-    if (record.aggregates !== void 0 && record.aggregates !== null) {
-      validateAggregates(record.aggregates, label);
-    }
-    if (record.mode !== void 0 && !APP_MODES.has(record.mode)) {
-      throw new Error(`${label} has an invalid practice mode.`);
-    }
-  }
-  function parseHistoryExport(text) {
-    let payload;
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      throw new Error("This file is not valid JSON.");
-    }
-    let schemaVersion = HISTORY_EXPORT_SCHEMA_VERSION;
-    let records;
-    if (Array.isArray(payload)) {
-      records = payload;
-    } else if (payload && typeof payload === "object" && Array.isArray(payload.records)) {
-      schemaVersion = payload.schemaVersion ?? HISTORY_EXPORT_SCHEMA_VERSION;
-      if (!Number.isInteger(schemaVersion) || schemaVersion < 1) {
-        throw new Error("This history file has an invalid schema version.");
-      }
-      if (schemaVersion > HISTORY_EXPORT_SCHEMA_VERSION) {
-        throw new Error(
-          `This history file uses schema version ${schemaVersion}, which this version of Rudiment does not understand. Update Rudiment and try again.`
-        );
-      }
-      records = payload.records;
-    } else {
-      throw new Error("This file does not contain Rudiment history.");
-    }
-    if (records.length > MAX_HISTORY_RECORDS) {
-      throw new Error(`This history file has too many records (${records.length}).`);
-    }
-    const byId = /* @__PURE__ */ new Map();
-    records.forEach((record, index) => {
-      validateSessionRecord(record, index);
-      const existing = byId.get(record.id);
-      if (!existing || compareSessionRecords(existing, record) < 0) byId.set(record.id, record);
-    });
-    return { schemaVersion, records: [...byId.values()] };
   }
 
   // web/js/metronome-lights.mjs
@@ -44336,9 +43824,1357 @@ var RudimentBridge = (() => {
     return { MIDI_INPUT_ID_KEY, MIDI_INPUT_IDENTITY_KEY, initiallyConfiguredMidiInputId: initiallyConfiguredMidiInputId2, connectMidi: connectMidi2, autoConnectMidi: autoConnectMidi2, selectMidi: selectMidi2 };
   }
 
+  // node_modules/idb/build/index.js
+  var instanceOfAny = (object, constructors) => constructors.some((c) => object instanceof c);
+  var idbProxyableTypes;
+  var cursorAdvanceMethods;
+  function getIdbProxyableTypes() {
+    return idbProxyableTypes || (idbProxyableTypes = [
+      IDBIndex,
+      IDBObjectStore,
+      IDBCursor,
+      IDBDatabase,
+      IDBTransaction
+    ]);
+  }
+  function getCursorAdvanceMethods() {
+    return cursorAdvanceMethods || (cursorAdvanceMethods = ["advance", "continue", "continuePrimaryKey"].map((method) => IDBCursor.prototype[method]));
+  }
+  var transactionDoneMap = /* @__PURE__ */ new WeakMap();
+  var transformCache = /* @__PURE__ */ new WeakMap();
+  var reverseTransformCache = /* @__PURE__ */ new WeakMap();
+  function promisifyRequest(request) {
+    const promise = new Promise((resolve, reject) => {
+      const unlisten = () => {
+        request.removeEventListener("success", success);
+        request.removeEventListener("error", error);
+      };
+      const success = () => {
+        resolve(wrap(request.result));
+        unlisten();
+      };
+      const error = () => {
+        reject(request.error);
+        unlisten();
+      };
+      request.addEventListener("success", success);
+      request.addEventListener("error", error);
+    });
+    reverseTransformCache.set(promise, request);
+    return promise;
+  }
+  function cacheDonePromiseForTransaction(tx) {
+    if (transactionDoneMap.has(tx))
+      return;
+    const done = new Promise((resolve, reject) => {
+      const unlisten = () => {
+        tx.removeEventListener("complete", complete);
+        tx.removeEventListener("error", error);
+        tx.removeEventListener("abort", error);
+      };
+      const complete = () => {
+        resolve();
+        unlisten();
+      };
+      const error = () => {
+        reject(tx.error || new DOMException("AbortError", "AbortError"));
+        unlisten();
+      };
+      tx.addEventListener("complete", complete);
+      tx.addEventListener("error", error);
+      tx.addEventListener("abort", error);
+    });
+    transactionDoneMap.set(tx, done);
+  }
+  var idbProxyTraps = {
+    get(target, prop, receiver) {
+      if (target instanceof IDBTransaction) {
+        if (prop === "done")
+          return transactionDoneMap.get(target);
+        if (prop === "store") {
+          return receiver.objectStoreNames[1] ? void 0 : receiver.objectStore(receiver.objectStoreNames[0]);
+        }
+      }
+      return wrap(target[prop]);
+    },
+    set(target, prop, value) {
+      target[prop] = value;
+      return true;
+    },
+    has(target, prop) {
+      if (target instanceof IDBTransaction && (prop === "done" || prop === "store")) {
+        return true;
+      }
+      return prop in target;
+    }
+  };
+  function replaceTraps(callback) {
+    idbProxyTraps = callback(idbProxyTraps);
+  }
+  function wrapFunction(func) {
+    if (getCursorAdvanceMethods().includes(func)) {
+      return function(...args) {
+        func.apply(unwrap(this), args);
+        return wrap(this.request);
+      };
+    }
+    return function(...args) {
+      return wrap(func.apply(unwrap(this), args));
+    };
+  }
+  function transformCachableValue(value) {
+    if (typeof value === "function")
+      return wrapFunction(value);
+    if (value instanceof IDBTransaction)
+      cacheDonePromiseForTransaction(value);
+    if (instanceOfAny(value, getIdbProxyableTypes()))
+      return new Proxy(value, idbProxyTraps);
+    return value;
+  }
+  function wrap(value) {
+    if (value instanceof IDBRequest)
+      return promisifyRequest(value);
+    if (transformCache.has(value))
+      return transformCache.get(value);
+    const newValue = transformCachableValue(value);
+    if (!Object.is(newValue, value)) {
+      transformCache.set(value, newValue);
+      reverseTransformCache.set(newValue, value);
+    }
+    return newValue;
+  }
+  var unwrap = (value) => reverseTransformCache.get(value);
+  function openDB(name, version2, { blocked, upgrade, blocking, terminated } = {}) {
+    const request = indexedDB.open(name, version2);
+    const openPromise = wrap(request);
+    if (upgrade) {
+      request.addEventListener("upgradeneeded", (event) => {
+        upgrade(wrap(request.result), event.oldVersion, event.newVersion, wrap(request.transaction), event);
+      });
+    }
+    if (blocked) {
+      request.addEventListener("blocked", (event) => blocked(
+        // Casting due to https://github.com/microsoft/TypeScript-DOM-lib-generator/pull/1405
+        event.oldVersion,
+        event.newVersion,
+        event
+      ));
+    }
+    openPromise.then((db) => {
+      if (terminated)
+        db.addEventListener("close", () => terminated());
+      if (blocking) {
+        db.addEventListener("versionchange", (event) => blocking(event.oldVersion, event.newVersion, event));
+      }
+    }).catch(() => {
+    });
+    return openPromise;
+  }
+  var readMethods = ["get", "getKey", "getAll", "getAllKeys", "count"];
+  var writeMethods = ["put", "add", "delete", "clear"];
+  var cachedMethods = {};
+  function getMethod(target, prop) {
+    if (!(target instanceof IDBDatabase && !(prop in target) && typeof prop === "string")) {
+      return;
+    }
+    if (cachedMethods[prop])
+      return cachedMethods[prop];
+    const targetFuncName = prop.replace(/FromIndex$/, "");
+    const useIndex = prop !== targetFuncName;
+    const isWrite = writeMethods.includes(targetFuncName);
+    if (
+      // Bail if the target doesn't exist on the target. Eg, getAll isn't in Edge.
+      !(targetFuncName in (useIndex ? IDBIndex : IDBObjectStore).prototype) || !(isWrite || readMethods.includes(targetFuncName))
+    ) {
+      return;
+    }
+    const method = async function(storeName, ...args) {
+      const tx = this.transaction(storeName, isWrite ? "readwrite" : "readonly");
+      let target2 = tx.store;
+      if (useIndex)
+        target2 = target2.index(args.shift());
+      return (await Promise.all([
+        target2[targetFuncName](...args),
+        isWrite && tx.done
+      ]))[0];
+    };
+    return cachedMethods[prop] = method;
+  }
+  replaceTraps((oldTraps) => ({
+    ...oldTraps,
+    get: (target, prop, receiver) => getMethod(target, prop) || oldTraps.get(target, prop, receiver),
+    has: (target, prop) => !!getMethod(target, prop) || oldTraps.has(target, prop)
+  }));
+  var advanceMethodProps = ["advance", "continue", "continuePrimaryKey"];
+  var methodMap = {};
+  var advanceResults = /* @__PURE__ */ new WeakMap();
+  var ittrProxiedCursorToOriginalProxy = /* @__PURE__ */ new WeakMap();
+  var cursorIteratorTraps = {
+    get(target, prop) {
+      if (!advanceMethodProps.includes(prop))
+        return target[prop];
+      let cachedFunc = methodMap[prop];
+      if (!cachedFunc) {
+        cachedFunc = methodMap[prop] = function(...args) {
+          advanceResults.set(this, ittrProxiedCursorToOriginalProxy.get(this)[prop](...args));
+        };
+      }
+      return cachedFunc;
+    }
+  };
+  async function* iterate(...args) {
+    let cursor = this;
+    if (!(cursor instanceof IDBCursor)) {
+      cursor = await cursor.openCursor(...args);
+    }
+    if (!cursor)
+      return;
+    cursor = cursor;
+    const proxiedCursor = new Proxy(cursor, cursorIteratorTraps);
+    ittrProxiedCursorToOriginalProxy.set(proxiedCursor, cursor);
+    reverseTransformCache.set(proxiedCursor, unwrap(cursor));
+    while (cursor) {
+      yield proxiedCursor;
+      cursor = await (advanceResults.get(proxiedCursor) || cursor.continue());
+      advanceResults.delete(proxiedCursor);
+    }
+  }
+  function isIteratorProp(target, prop) {
+    return prop === Symbol.asyncIterator && instanceOfAny(target, [IDBIndex, IDBObjectStore, IDBCursor]) || prop === "iterate" && instanceOfAny(target, [IDBIndex, IDBObjectStore]);
+  }
+  replaceTraps((oldTraps) => ({
+    ...oldTraps,
+    get(target, prop, receiver) {
+      if (isIteratorProp(target, prop))
+        return iterate;
+      return oldTraps.get(target, prop, receiver);
+    },
+    has(target, prop) {
+      return isIteratorProp(target, prop) || oldTraps.has(target, prop);
+    }
+  }));
+
+  // web/js/session-history.mjs
+  var OBSERVED_HIT_BYTES = 525;
+  var RESULT_NOTE_BYTES = 377;
+  function estimateDetailBytes(record) {
+    const observed = record?.observed?.length ?? 0;
+    const results = record?.summary?.results?.length ?? 0;
+    return observed * OBSERVED_HIT_BYTES + results * RESULT_NOTE_BYTES;
+  }
+  function splitSessionRecord(record) {
+    const { observed = [], summary = {}, ...metadata } = record;
+    const { results = [], ...summaryAggregates } = summary;
+    return {
+      session: { ...metadata, observed: [], summary: { ...summaryAggregates, results: [] } },
+      detail: { id: record.id, observed, results }
+    };
+  }
+  function joinSessionRecord(session, detail) {
+    const observed = detail?.observed ?? session.observed ?? [];
+    const results = detail?.results ?? session.summary?.results ?? [];
+    return { ...session, observed, summary: { ...session.summary, results } };
+  }
+
+  // web/js/history-import.mjs
+  var HISTORY_EXPORT_SCHEMA_VERSION = 1;
+  var SESSION_SCHEMA_VERSION = 1;
+  var MAX_HISTORY_RECORDS = 1e5;
+  var compareText = (left, right) => left < right ? -1 : left > right ? 1 : 0;
+  function stableStringify(value) {
+    if (value === void 0) return "null";
+    if (value === null || typeof value !== "object") return JSON.stringify(value);
+    if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+    const entries = Object.keys(value).filter((key) => value[key] !== void 0).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`);
+    return `{${entries.join(",")}}`;
+  }
+  var detailCount = (record) => (record?.observed?.length ?? 0) + (record?.summary?.results?.length ?? 0);
+  function compareSessionRecords(left, right) {
+    const ended = compareText(String(left?.endedAt ?? ""), String(right?.endedAt ?? ""));
+    if (ended !== 0) return ended;
+    const detail = detailCount(left) - detailCount(right);
+    if (detail !== 0) return detail;
+    return compareText(stableStringify(left), stableStringify(right));
+  }
+  function mergeSessionRecord(existing, incoming) {
+    if (!existing) return { record: incoming, action: "added" };
+    if (compareSessionRecords(existing, incoming) >= 0) {
+      return { record: existing, action: "unchanged" };
+    }
+    return { record: incoming, action: "updated" };
+  }
+  var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  var isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);
+  var U32_MAX = 4294967295;
+  var U8_MAX = 255;
+  var isBoundedCount = (value, max) => Number.isInteger(value) && value >= 0 && value <= max;
+  var isCount = (value) => isBoundedCount(value, U32_MAX);
+  var isU8 = (value) => isBoundedCount(value, U8_MAX);
+  var INPUT_MODES = /* @__PURE__ */ new Set(["demo", "midi"]);
+  var APP_MODES = /* @__PURE__ */ new Set(["practice", "performance"]);
+  var INPUT_SOURCES = /* @__PURE__ */ new Set(["demo", "midi"]);
+  var INSTRUMENTS = /* @__PURE__ */ new Set([
+    "snare",
+    "kick",
+    "closed_hat",
+    "open_hat",
+    "pedal_hat",
+    "ride",
+    "crash",
+    "tom",
+    "tom1",
+    "tom2",
+    "tom3",
+    "other_percussion",
+    "unknown"
+  ]);
+  var ARTICULATIONS = /* @__PURE__ */ new Set([
+    "unspecified",
+    "center",
+    "rim",
+    "closed",
+    "open",
+    "pedal",
+    "snare_wires_on",
+    "snare_wires_off"
+  ]);
+  var JUDGEMENTS = /* @__PURE__ */ new Set([
+    "perfect",
+    "good",
+    "on_time",
+    "early",
+    "late",
+    "missed",
+    "extra",
+    "wrong_instrument"
+  ]);
+  function validateOptional(value, isValid, field, label) {
+    if (value !== void 0 && value !== null && !isValid(value)) {
+      throw new Error(`${label} has an invalid ${field}.`);
+    }
+  }
+  function validateOptionalNumber(value, field, label) {
+    validateOptional(value, isFiniteNumber, field, label);
+  }
+  function validateHitResult(result, label) {
+    if (!isObject2(result)) {
+      throw new Error(`${label} has an invalid session summary result.`);
+    }
+    if (!isFiniteNumber(result.window_ms)) {
+      throw new Error(`${label} has an invalid session summary result (window_ms).`);
+    }
+    if (!INSTRUMENTS.has(result.instrument)) {
+      throw new Error(`${label} has an invalid session summary result (instrument).`);
+    }
+    if (!JUDGEMENTS.has(result.judgement)) {
+      throw new Error(`${label} has an invalid session summary result (judgement).`);
+    }
+    validateOptional(result.expected_id, (value) => typeof value === "string", "result expected_id", label);
+    for (const field of [
+      "expected_beat",
+      "expected_timestamp_ms",
+      "observed_ms",
+      "actual_timestamp_ms",
+      "error_ms"
+    ]) {
+      validateOptionalNumber(result[field], `result ${field}`, label);
+    }
+    validateOptional(result.midi_note, isU8, "result midi_note", label);
+    validateOptional(result.excellent, (value) => typeof value === "boolean", "result excellent", label);
+    validateOptionalNumber(result.note_score, "result note_score", label);
+    validateOptional(result.missed, (value) => typeof value === "boolean", "result missed", label);
+  }
+  function validateObservedHit(hit, label) {
+    if (!isObject2(hit)) {
+      throw new Error(`${label} has an invalid observed hit.`);
+    }
+    if (!isFiniteNumber(hit.timestamp_ms)) {
+      throw new Error(`${label} has an invalid observed hit (timestamp_ms).`);
+    }
+    if (!INSTRUMENTS.has(hit.instrument)) {
+      throw new Error(`${label} has an invalid observed hit (instrument).`);
+    }
+    validateOptional(hit.articulation, (value) => ARTICULATIONS.has(value), "observed articulation", label);
+    if (!isU8(hit.velocity)) {
+      throw new Error(`${label} has an invalid observed hit (velocity).`);
+    }
+    if (!INPUT_SOURCES.has(hit.source)) {
+      throw new Error(`${label} has an invalid observed hit (source).`);
+    }
+    validateOptional(hit.raw_note, isU8, "observed raw_note", label);
+    validateOptional(hit.raw_channel, isU8, "observed raw_channel", label);
+  }
+  function validateSessionSummary(summary, label) {
+    if (!isObject2(summary)) {
+      throw new Error(`${label} has no session summary.`);
+    }
+    for (const field of ["matched", "expected", "missed", "extras", "wrong_instrument"]) {
+      if (!isCount(summary[field])) {
+        throw new Error(`${label} has an incomplete session summary (${field}).`);
+      }
+    }
+    if (typeof summary.scoring_version !== "string") {
+      throw new Error(`${label} has an incomplete session summary (scoring_version).`);
+    }
+    if (!Array.isArray(summary.results)) {
+      throw new Error(`${label} has an invalid session summary results.`);
+    }
+    summary.results.forEach((result, index) => validateHitResult(result, `${label} (result ${index + 1})`));
+    for (const field of [
+      "score",
+      "mean_abs_error_ms",
+      "signed_mean_error_ms",
+      "timing_consistency_ms"
+    ]) {
+      validateOptionalNumber(summary[field], `session summary ${field}`, label);
+    }
+  }
+  function validateAggregates(aggregates, label) {
+    if (!isObject2(aggregates)) {
+      throw new Error(`${label} has invalid session aggregates.`);
+    }
+    for (const field of ["perfect", "good", "early", "late"]) {
+      if (!isCount(aggregates[field])) {
+        throw new Error(`${label} has invalid session aggregates (${field}).`);
+      }
+    }
+    if (typeof aggregates.mastery !== "boolean" || !isU8(aggregates.stars)) {
+      throw new Error(`${label} has invalid session aggregates.`);
+    }
+  }
+  function validateSessionRecord(record, index) {
+    const label = `Record ${index + 1}`;
+    if (!isObject2(record)) {
+      throw new Error(`${label} is not a session record.`);
+    }
+    if (typeof record.id !== "string" || !record.id.trim()) {
+      throw new Error(`${label} has no session id.`);
+    }
+    if (typeof record.endedAt !== "string" || Number.isNaN(Date.parse(record.endedAt))) {
+      throw new Error(`${label} has no valid completion time.`);
+    }
+    const version2 = record.schemaVersion === void 0 ? 0 : record.schemaVersion;
+    if (!Number.isInteger(version2) || version2 < 0 || version2 > 255) {
+      throw new Error(`${label} has an invalid session schema version.`);
+    }
+    if (version2 > SESSION_SCHEMA_VERSION) {
+      throw new Error(
+        `${label} uses session format ${version2}, which this version of Rudiment does not understand. Update Rudiment and try again.`
+      );
+    }
+    if (typeof record.exerciseId !== "string") {
+      throw new Error(`${label} has no exercise id.`);
+    }
+    if (typeof record.exerciseTitle !== "string") {
+      throw new Error(`${label} has no exercise title.`);
+    }
+    if (record.exerciseHash !== void 0 && typeof record.exerciseHash !== "string") {
+      throw new Error(`${label} has an invalid exercise hash.`);
+    }
+    if (!isFiniteNumber(record.bpm)) {
+      throw new Error(`${label} has an invalid tempo.`);
+    }
+    if (!INPUT_MODES.has(record.inputMode)) {
+      throw new Error(`${label} has an invalid input mode.`);
+    }
+    if (typeof record.scoringVersion !== "string") {
+      throw new Error(`${label} has no scoring version.`);
+    }
+    if (!isFiniteNumber(record.toleranceMs) || !isFiniteNumber(record.latencyMs)) {
+      throw new Error(`${label} has invalid timing settings.`);
+    }
+    validateSessionSummary(record.summary, label);
+    if (record.observed !== void 0) {
+      if (!Array.isArray(record.observed)) {
+        throw new Error(`${label} has invalid observed hits.`);
+      }
+      record.observed.forEach(
+        (hit, index2) => validateObservedHit(hit, `${label} (observed ${index2 + 1})`)
+      );
+    }
+    if (record.aggregates !== void 0 && record.aggregates !== null) {
+      validateAggregates(record.aggregates, label);
+    }
+    if (record.mode !== void 0 && !APP_MODES.has(record.mode)) {
+      throw new Error(`${label} has an invalid practice mode.`);
+    }
+  }
+  function parseHistoryExport(text) {
+    let payload;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new Error("This file is not valid JSON.");
+    }
+    let schemaVersion = HISTORY_EXPORT_SCHEMA_VERSION;
+    let records;
+    if (Array.isArray(payload)) {
+      records = payload;
+    } else if (payload && typeof payload === "object" && Array.isArray(payload.records)) {
+      schemaVersion = payload.schemaVersion ?? HISTORY_EXPORT_SCHEMA_VERSION;
+      if (!Number.isInteger(schemaVersion) || schemaVersion < 1) {
+        throw new Error("This history file has an invalid schema version.");
+      }
+      if (schemaVersion > HISTORY_EXPORT_SCHEMA_VERSION) {
+        throw new Error(
+          `This history file uses schema version ${schemaVersion}, which this version of Rudiment does not understand. Update Rudiment and try again.`
+        );
+      }
+      records = payload.records;
+    } else {
+      throw new Error("This file does not contain Rudiment history.");
+    }
+    if (records.length > MAX_HISTORY_RECORDS) {
+      throw new Error(`This history file has too many records (${records.length}).`);
+    }
+    const byId = /* @__PURE__ */ new Map();
+    records.forEach((record, index) => {
+      validateSessionRecord(record, index);
+      const existing = byId.get(record.id);
+      if (!existing || compareSessionRecords(existing, record) < 0) byId.set(record.id, record);
+    });
+    return { schemaVersion, records: [...byId.values()] };
+  }
+
+  // web/js/storage.mjs
+  function createStorage({ stopAudio, downloadJson: downloadJson2, clearMidiPreference }) {
+    const DB_NAME = "rudiment";
+    const DB_VERSION = 4;
+    function upgradeStores(db) {
+      if (!db.objectStoreNames.contains("sessions")) db.createObjectStore("sessions", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("sessionDetails")) db.createObjectStore("sessionDetails", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("settings")) db.createObjectStore("settings", { keyPath: "key" });
+      if (!db.objectStoreNames.contains("imports")) db.createObjectStore("imports", { keyPath: "hash" });
+      if (!db.objectStoreNames.contains("profiles")) db.createObjectStore("profiles", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("warmUpSessions")) db.createObjectStore("warmUpSessions", { keyPath: "id" });
+    }
+    const dbPromise = openDB(DB_NAME, DB_VERSION, { upgrade: upgradeStores });
+    const PROFILE_REGISTRY_KEY = "profileRegistry";
+    const PROFILE_DB_PREFIX = "rudiment-profile-";
+    const ACTIVE_PROFILE_SESSION_KEY = "rudiment-active-profile";
+    const PROFILE_MIRROR_KEY = "rudiment-profiles";
+    const GLOBAL_SETTING_KEYS = /* @__PURE__ */ new Set(["latencyMs", "onTimeMs", "excellentMs", "snareNote", "snareChannel", "midiBindings"]);
+    const PERSONAL_LOCAL_KEYS = ["rudiment-visualisation", "rudiment-notation-theme", "rudiment-onboarding-skipped", "rudiment-library-filters"];
+    const readSessionProfile = () => {
+      try {
+        return sessionStorage.getItem(ACTIVE_PROFILE_SESSION_KEY);
+      } catch {
+        return null;
+      }
+    };
+    const writeSessionProfile = (id) => {
+      try {
+        if (id) sessionStorage.setItem(ACTIVE_PROFILE_SESSION_KEY, id);
+        else sessionStorage.removeItem(ACTIVE_PROFILE_SESSION_KEY);
+      } catch {
+      }
+    };
+    const readProfileMirror = () => {
+      try {
+        return JSON.parse(localStorage.getItem(PROFILE_MIRROR_KEY) || "null");
+      } catch {
+        return null;
+      }
+    };
+    function writeProfileMirror(registry2) {
+      try {
+        if (registry2?.multiUser) localStorage.setItem(PROFILE_MIRROR_KEY, JSON.stringify({ multiUser: true, profiles: registry2.profiles }));
+        else localStorage.removeItem(PROFILE_MIRROR_KEY);
+      } catch {
+      }
+    }
+    const bootMirror = readProfileMirror();
+    const profiles = {
+      registry: bootMirror ? { multiUser: true, profiles: bootMirror.profiles || [] } : null,
+      multiUser: Boolean(bootMirror?.multiUser),
+      activeId: readSessionProfile(),
+      ready: null
+    };
+    if (profiles.multiUser) {
+      const list = profiles.registry.profiles;
+      if (list.length === 1) profiles.activeId = list[0].id;
+      else if (!list.some((profile) => profile.id === profiles.activeId)) profiles.activeId = null;
+    }
+    const personalLocalKey = (name) => {
+      if (!profiles.multiUser) return name;
+      if (profiles.activeId) return `${PROFILE_DB_PREFIX}${profiles.activeId}:${name}`;
+      return `${PROFILE_DB_PREFIX}pending:${name}`;
+    };
+    let profileDbPromise = null;
+    const profileDb = (id) => openDB(`${PROFILE_DB_PREFIX}${id}`, DB_VERSION, { upgrade: upgradeStores });
+    profiles.ready = (async () => {
+      try {
+        let registry2 = (await (await dbPromise).get("settings", PROFILE_REGISTRY_KEY))?.value || null;
+        if (!registry2?.multiUser) {
+          profiles.registry = null;
+          profiles.multiUser = false;
+          profiles.activeId = null;
+          writeProfileMirror(null);
+          return;
+        }
+        registry2 = await reconcileProfileRegistry(registry2);
+        profiles.registry = registry2;
+        profiles.multiUser = true;
+        writeProfileMirror(registry2);
+        const list = registry2.profiles || [];
+        let id = profiles.activeId;
+        if (list.length === 1) id = list[0].id;
+        if (!id || !list.some((profile) => profile.id === id)) {
+          profiles.activeId = null;
+          writeSessionProfile(null);
+          return;
+        }
+        profiles.activeId = id;
+        profileDbPromise = profileDb(id);
+        await profileDbPromise;
+        writeSessionProfile(null);
+      } catch {
+        profiles.registry = null;
+        profiles.multiUser = false;
+        profiles.activeId = null;
+      }
+    })();
+    const PROFILE_DATA_LOCK = "rudiment-profile-data";
+    let profileTransitionGate = null;
+    let profileTransition = Promise.resolve();
+    function withProfileLock(mode, task) {
+      const locks = globalThis.navigator?.locks;
+      if (locks?.request) return locks.request(PROFILE_DATA_LOCK, { mode }, task);
+      return task();
+    }
+    function runProfileTransition(task) {
+      const run = profileTransition.then(task, task);
+      profileTransition = run.catch(() => {
+      });
+      return run;
+    }
+    function beginProfileTransitionGate() {
+      let release;
+      const gate = new Promise((resolve) => {
+        release = resolve;
+      });
+      profileTransitionGate = gate;
+      return () => {
+        if (profileTransitionGate === gate) profileTransitionGate = null;
+        release();
+      };
+    }
+    const waitForProfileTransition = (gate) => gate ? gate : Promise.resolve();
+    const pendingPersonalWrites = /* @__PURE__ */ new Set();
+    const personalWriteErrors = [];
+    function trackPersonalWrite(promise) {
+      const tracked = Promise.resolve(promise).catch((error) => {
+        personalWriteErrors.push(error);
+      }).finally(() => pendingPersonalWrites.delete(tracked));
+      pendingPersonalWrites.add(tracked);
+      return promise;
+    }
+    async function settlePersonalWrites() {
+      while (pendingPersonalWrites.size) await Promise.all([...pendingPersonalWrites]);
+      const error = personalWriteErrors.shift();
+      personalWriteErrors.length = 0;
+      if (error) throw error;
+    }
+    async function dataDb() {
+      await profiles.ready;
+      if (!profiles.multiUser) return dbPromise;
+      if (!profiles.activeId || !profileDbPromise) return null;
+      return profileDbPromise;
+    }
+    function withDataStore2(store, mode, task) {
+      const gate = profileTransitionGate;
+      const run = async () => {
+        await waitForProfileTransition(gate);
+        const promise = await dataDb();
+        if (!promise) return void 0;
+        const db = await promise, tx = db.transaction(store, mode);
+        const result = await task(tx.store);
+        await tx.done;
+        return result;
+      };
+      if (mode !== "readwrite") return run();
+      return trackPersonalWrite(
+        (async () => {
+          await waitForProfileTransition(gate);
+          return withProfileLock("shared", run);
+        })()
+      );
+    }
+    const registry = async () => {
+      await profiles.ready;
+      return (await (await dbPromise).get("settings", PROFILE_REGISTRY_KEY))?.value || null;
+    };
+    async function saveRegistry(value) {
+      const db = await dbPromise;
+      await db.put("settings", { key: PROFILE_REGISTRY_KEY, value });
+      profiles.registry = value;
+      profiles.multiUser = Boolean(value?.multiUser);
+      writeProfileMirror(value);
+      return value;
+    }
+    const newProfileId = () => globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    function splitSettings(value) {
+      if (!profiles.multiUser) return { global: value, personal: null };
+      const global2 = {}, personal = {};
+      for (const [key, entry] of Object.entries(value || {})) (GLOBAL_SETTING_KEYS.has(key) ? global2 : personal)[key] = entry;
+      return { global: global2, personal };
+    }
+    let settingsWrites = Promise.resolve();
+    function queueSettingsWrite(task) {
+      const write = settingsWrites.then(task, task);
+      settingsWrites = write.catch(() => {
+      });
+      return write;
+    }
+    async function writeStore(dbPromiseValue, store, mutate) {
+      const db = await dbPromiseValue, tx = db.transaction(store, "readwrite");
+      try {
+        await mutate(tx.store);
+      } catch (error) {
+        try {
+          tx.abort();
+        } catch {
+        }
+        await tx.done.catch(() => {
+        });
+        throw error;
+      }
+      await tx.done;
+    }
+    function saveSettings2(value) {
+      const gate = profileTransitionGate;
+      return trackPersonalWrite(queueSettingsWrite(async () => {
+        await waitForProfileTransition(gate);
+        await profiles.ready;
+        const { global: global2, personal } = splitSettings(value);
+        await withProfileLock("shared", async () => {
+          await writeStore(dbPromise, "settings", (store) => store.put({ key: "app", value: global2 }));
+          if (personal && profiles.activeId && profileDbPromise) {
+            await writeStore(profileDbPromise, "settings", (store) => store.put({ key: "app", value: personal }));
+          }
+        });
+      }));
+    }
+    async function loadSettings2() {
+      await profiles.ready;
+      const db = await dbPromise;
+      const global2 = (await db.get("settings", "app"))?.value || {};
+      if (!profiles.multiUser || !profiles.activeId || !profileDbPromise) return global2;
+      const personal = (await (await profileDbPromise).get("settings", "app"))?.value || {};
+      return { ...personal, ...global2 };
+    }
+    function saveLastImport2(hash) {
+      const gate = profileTransitionGate;
+      return trackPersonalWrite(queueSettingsWrite(async () => {
+        await waitForProfileTransition(gate);
+        const promise = await dataDb();
+        if (!promise) return;
+        const db = await promise, tx = db.transaction("settings", "readwrite");
+        const current = await tx.store.get("app");
+        await tx.store.put({ key: "app", value: { ...current?.value || {}, lastImportHash: hash || null } });
+        await tx.done;
+      }));
+    }
+    async function loadFavourites2() {
+      return (await withDataStore2("settings", "readonly", (store) => store.get("favourites")))?.value || { builtin: [], personal: [] };
+    }
+    async function saveFavourites2(value) {
+      return withDataStore2("settings", "readwrite", (store) => store.put({ key: "favourites", value }));
+    }
+    const put = async (store, value) => withDataStore2(store, "readwrite", (objectStore) => objectStore.put(value));
+    const all = async (store) => await withDataStore2(store, "readonly", (objectStore) => objectStore.getAll()) || [];
+    const sessionStores = ["sessions", "sessionDetails"];
+    function saveSession2(record) {
+      const { session, detail } = splitSessionRecord(record);
+      const gate = profileTransitionGate;
+      return trackPersonalWrite((async () => {
+        await waitForProfileTransition(gate);
+        return withProfileLock("shared", async () => {
+          const promise = await dataDb();
+          if (!promise) return;
+          const db = await promise, tx = db.transaction(sessionStores, "readwrite");
+          await tx.objectStore("sessions").put(session);
+          await tx.objectStore("sessionDetails").put(detail);
+          await tx.done;
+        });
+      })());
+    }
+    async function loadSessionDetail2(id) {
+      return withDataStore2("sessionDetails", "readonly", (store) => store.get(id));
+    }
+    function saveWarmUpSession2(record) {
+      return put("warmUpSessions", record);
+    }
+    function loadWarmUpSessions2() {
+      return all("warmUpSessions");
+    }
+    const sessionLoadStats2 = { pages: 0, records: 0, peakRecords: 0, detailBytes: 0, peakDetailBytes: 0, finished: false };
+    async function loadSessionPage2(afterId, limit) {
+      const promise = await dataDb();
+      if (!promise) return [];
+      const db = await promise, tx = db.transaction("sessions", "readonly");
+      const range2 = afterId == null ? void 0 : IDBKeyRange.lowerBound(afterId, true);
+      const page = [];
+      let cursor = await tx.store.openCursor(range2);
+      while (cursor && page.length < limit) {
+        page.push(cursor.value);
+        cursor = await cursor.continue();
+      }
+      await tx.done;
+      const detailBytes = page.reduce((sum, record) => sum + estimateDetailBytes(record), 0);
+      sessionLoadStats2.pages += 1;
+      sessionLoadStats2.records += page.length;
+      sessionLoadStats2.peakRecords = Math.max(sessionLoadStats2.peakRecords, page.length);
+      sessionLoadStats2.detailBytes += detailBytes;
+      sessionLoadStats2.peakDetailBytes = Math.max(sessionLoadStats2.peakDetailBytes, detailBytes);
+      if (page.length < limit) sessionLoadStats2.finished = true;
+      return page;
+    }
+    async function exportHistory2() {
+      const promise = await dataDb();
+      if (!promise) return;
+      const db = await promise, tx = db.transaction(sessionStores, "readonly");
+      const sessions = await tx.objectStore("sessions").getAll();
+      const details = await tx.objectStore("sessionDetails").getAll();
+      await tx.done;
+      const byId = new Map(details.map((detail) => [detail.id, detail]));
+      const records = sessions.map((session) => joinSessionRecord(session, byId.get(session.id)));
+      downloadJson2(JSON.stringify(records, null, 2), "rudiment-history.json");
+    }
+    const HISTORY_IMPORT_MAX_BYTES = 16 * 1024 * 1024;
+    function chooseJsonFile() {
+      return new Promise((resolve) => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = ".json,application/json";
+        input.onchange = () => resolve(input.files?.[0] || null);
+        input.click();
+      });
+    }
+    async function importHistory2() {
+      const file = await chooseJsonFile();
+      if (!file) return null;
+      if (file.size > HISTORY_IMPORT_MAX_BYTES) {
+        throw new Error(`History files larger than ${HISTORY_IMPORT_MAX_BYTES / 1024 / 1024} MB are not supported.`);
+      }
+      const parsed = parseHistoryExport(await file.text());
+      const gate = profileTransitionGate;
+      return trackPersonalWrite((async () => {
+        await waitForProfileTransition(gate);
+        return withProfileLock("shared", async () => {
+          const promise = await dataDb();
+          if (!promise) throw new Error("Choose a player before importing history.");
+          const db = await promise, tx = db.transaction(sessionStores, "readwrite");
+          const sessions = tx.objectStore("sessions"), details = tx.objectStore("sessionDetails");
+          let added = 0, updated = 0, unchanged = 0;
+          for (const record of parsed.records) {
+            const existing = await sessions.get(record.id);
+            const existingFull = existing ? joinSessionRecord(existing, await details.get(record.id)) : null;
+            const { record: winner, action } = mergeSessionRecord(existingFull, record);
+            if (action === "added") added += 1;
+            else if (action === "updated") updated += 1;
+            else {
+              unchanged += 1;
+              continue;
+            }
+            const { session, detail } = splitSessionRecord(winner);
+            await sessions.put(session);
+            await details.put(detail);
+          }
+          await tx.done;
+          return { added, updated, unchanged, fileName: file.name, schemaVersion: parsed.schemaVersion };
+        });
+      })());
+    }
+    const practiceTime = {
+      since: null,
+      timer: null,
+      pending: 0,
+      error: null,
+      writes: Promise.resolve(),
+      checkpoint() {
+        if (this.since === null) return;
+        const now2 = performance.now();
+        this.pending += Math.max(0, now2 - this.since);
+        this.since = now2;
+        this.writes = this.writes.catch(() => {
+        }).then(() => withProfileLock("shared", async () => {
+          const increment = this.pending;
+          if (!increment) return;
+          const promise = await dataDb();
+          if (!promise) return;
+          const db = await promise, tx = db.transaction("settings", "readwrite");
+          const saved = await tx.store.get("practiceTime");
+          const total = Number(saved?.value) || 0;
+          await tx.store.put({ key: "practiceTime", value: total + increment });
+          await tx.done;
+          this.pending -= increment;
+          this.error = null;
+        })).catch((error) => {
+          this.error = error;
+        });
+      },
+      // iPadOS Safari commits IndexedDB readwrite transactions on the main
+      // thread's schedule, so a 5 s cadence put one on that schedule during
+      // otherwise idle playback; an iPad field report of lock-step playhead
+      // hitches matched that periodic signature. stop() (pause, navigation,
+      // visibility change, pagehide) still persists immediately, so only a hard
+      // crash can lose up to 30 s of wall-clock duration — a counter, not scored
+      // history. Desktop WebKit pacing measurements do not reproduce the hitch,
+      // so on-device confirmation is still required.
+      start() {
+        if (this.since !== null) return;
+        this.since = performance.now();
+        this.timer = setInterval(() => this.checkpoint(), 3e4);
+      },
+      stop() {
+        if (this.since === null) return;
+        this.checkpoint();
+        this.since = null;
+        clearInterval(this.timer);
+        this.timer = null;
+      },
+      async read() {
+        if (this.since !== null) this.checkpoint();
+        await this.writes;
+        if (this.error) throw this.error;
+        const promise = await dataDb();
+        if (!promise) return 0;
+        return Number((await (await promise).get("settings", "practiceTime"))?.value) || 0;
+      },
+      async clearHistory() {
+        this.stop();
+        await this.writes;
+        if (this.error) throw this.error;
+        const promise = await dataDb();
+        if (!promise) return;
+        const db = await promise, tx = db.transaction(["sessions", "sessionDetails", "warmUpSessions", "settings"], "readwrite");
+        await tx.objectStore("sessions").clear();
+        await tx.objectStore("sessionDetails").clear();
+        await tx.objectStore("warmUpSessions").clear();
+        await tx.objectStore("settings").delete("practiceTime");
+        await tx.done;
+      }
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") practiceTime.stop();
+    });
+    window.addEventListener("pagehide", () => practiceTime.stop());
+    function savedHighwayMode2() {
+      try {
+        return localStorage.getItem(personalLocalKey("rudiment-visualisation")) === "highway";
+      } catch {
+        return false;
+      }
+    }
+    function saveHighwayMode2(selected) {
+      try {
+        localStorage.setItem(personalLocalKey("rudiment-visualisation"), selected ? "highway" : "notation");
+      } catch {
+      }
+    }
+    function savedNotationTheme2() {
+      try {
+        return localStorage.getItem(personalLocalKey("rudiment-notation-theme")) !== "light";
+      } catch {
+        return true;
+      }
+    }
+    function savedOnboardingSkip2() {
+      try {
+        return localStorage.getItem(personalLocalKey("rudiment-onboarding-skipped")) === "true";
+      } catch {
+        return false;
+      }
+    }
+    function saveOnboardingSkip2(skip) {
+      try {
+        localStorage.setItem(personalLocalKey("rudiment-onboarding-skipped"), skip ? "true" : "false");
+      } catch {
+      }
+    }
+    function saveNotationTheme2(dark) {
+      try {
+        localStorage.setItem(personalLocalKey("rudiment-notation-theme"), dark ? "dark" : "light");
+      } catch {
+      }
+    }
+    function savedLibraryFilters2() {
+      try {
+        return JSON.parse(localStorage.getItem(personalLocalKey("rudiment-library-filters")) || "null");
+      } catch {
+        return null;
+      }
+    }
+    function saveLibraryFilters2(value) {
+      try {
+        const key = personalLocalKey("rudiment-library-filters");
+        if (value == null) {
+          localStorage.removeItem(key);
+        } else {
+          localStorage.setItem(key, JSON.stringify(value));
+        }
+      } catch {
+      }
+    }
+    function registrySnapshot(value) {
+      const list = value?.profiles || [];
+      const activeId = profiles.activeId || null;
+      return { multiUser: Boolean(value?.multiUser), profiles: list.map(({ id, name }) => ({ id, name })), activeId, needsSelection: Boolean(value?.multiUser) && list.length > 1 && !activeId };
+    }
+    async function loadProfileRegistry2() {
+      await profiles.ready;
+      return registrySnapshot(await registry());
+    }
+    async function flushPersonalState() {
+      try {
+        practiceTime.stop();
+      } catch {
+      }
+      try {
+        stopAudio();
+      } catch {
+      }
+      await settingsWrites;
+      await practiceTime.writes;
+      if (practiceTime.error) throw practiceTime.error;
+      await settlePersonalWrites();
+    }
+    async function selectProfile2(id) {
+      const list = profiles.registry?.profiles || [];
+      if (!list.some((profile) => profile.id === id)) return false;
+      await flushPersonalState();
+      writeSessionProfile(id);
+      location.reload();
+      return true;
+    }
+    async function switchUser2() {
+      await flushPersonalState();
+      writeSessionProfile(null);
+      location.reload();
+    }
+    function deleteProfileDatabase(name, onLateSuccess) {
+      return new Promise((resolve, reject) => {
+        const request = indexedDB.deleteDatabase(name);
+        let blocked = false;
+        request.onerror = () => reject(request.error || new Error(`Could not delete ${name}.`));
+        request.onblocked = () => {
+          blocked = true;
+          reject(new Error("Close Rudiment in other tabs, then delete the player again."));
+        };
+        request.onsuccess = () => {
+          if (blocked) {
+            onLateSuccess?.();
+          } else {
+            resolve();
+          }
+        };
+      });
+    }
+    async function finalizeDeletedProfile(id) {
+      try {
+        const current = await registry();
+        if (!current?.multiUser || !current.profiles.some((profile) => profile.id === id)) return;
+        await saveRegistry({ ...current, profiles: current.profiles.filter((profile) => profile.id !== id) });
+        if (profiles.activeId === id) {
+          profiles.activeId = null;
+          writeSessionProfile(null);
+        }
+        try {
+          for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);
+        } catch {
+        }
+      } catch {
+      }
+    }
+    async function reconcileProfileRegistry(value) {
+      if (!value?.multiUser || !globalThis.indexedDB?.databases) return value;
+      let names;
+      try {
+        names = new Set((await indexedDB.databases()).map((database) => database.name));
+      } catch {
+        return value;
+      }
+      const kept = value.profiles.filter((profile) => names.has(`${PROFILE_DB_PREFIX}${profile.id}`));
+      if (kept.length === value.profiles.length || kept.length === 0) return value;
+      const next = { ...value, profiles: kept };
+      try {
+        const db = await dbPromise;
+        await db.put("settings", { key: PROFILE_REGISTRY_KEY, value: next });
+        for (const profile of value.profiles) {
+          if (kept.some((entry) => entry.id === profile.id)) continue;
+          for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${profile.id}:${key}`);
+        }
+      } catch {
+        return value;
+      }
+      return next;
+    }
+    async function copyStore(source, target, store) {
+      const values = await source.getAll(store);
+      if (values.length) {
+        const tx = target.transaction(store, "readwrite");
+        for (const value of values) tx.store.put(value);
+        await tx.done;
+      }
+      if (await target.count(store) < values.length) throw new Error(`Could not copy ${store}.`);
+      return values.length;
+    }
+    async function beginProfileHandover() {
+      try {
+        practiceTime.stop();
+      } catch {
+      }
+      try {
+        stopAudio();
+      } catch {
+      }
+      await settingsWrites;
+      await practiceTime.writes;
+      if (practiceTime.error) throw practiceTime.error;
+      const release = beginProfileTransitionGate();
+      await Promise.all([...pendingPersonalWrites]);
+      return release;
+    }
+    function enableMultiUser2(name) {
+      return runProfileTransition(async () => {
+        await profiles.ready;
+        const existing = await registry();
+        if (existing?.multiUser) return registrySnapshot(existing);
+        const release = await beginProfileHandover();
+        try {
+          return await withProfileLock("exclusive", async () => {
+            const current = await registry();
+            if (current?.multiUser) return registrySnapshot(current);
+            const db = await dbPromise;
+            const id = newProfileId();
+            const target = await profileDb(id);
+            const migratedStores = ["sessions", "sessionDetails", "warmUpSessions", "imports"];
+            let handedOver = false;
+            try {
+              for (const store of migratedStores) await copyStore(db, target, store);
+              const app = (await db.get("settings", "app"))?.value || {};
+              const globalSettings = {}, personalSettings = {};
+              for (const [key, value2] of Object.entries(app)) (GLOBAL_SETTING_KEYS.has(key) ? globalSettings : personalSettings)[key] = value2;
+              await target.put("settings", { key: "app", value: personalSettings });
+              for (const key of ["favourites", "practiceTime"]) {
+                const saved = await db.get("settings", key);
+                if (saved) await target.put("settings", saved);
+              }
+              const migratedLocal = [];
+              for (const key of PERSONAL_LOCAL_KEYS) {
+                const saved = localStorage.getItem(key);
+                if (saved === null) continue;
+                const migratedKey = `${PROFILE_DB_PREFIX}${id}:${key}`;
+                localStorage.setItem(migratedKey, saved);
+                if (localStorage.getItem(migratedKey) !== saved) throw new Error(`Could not migrate ${key}.`);
+                migratedLocal.push(key);
+              }
+              target.close();
+              const value = { version: 1, multiUser: true, profiles: [{ id, name }] };
+              const tx = db.transaction([...migratedStores, "settings"], "readwrite");
+              for (const store of migratedStores) await tx.objectStore(store).clear();
+              await tx.objectStore("settings").put({ key: "app", value: globalSettings });
+              for (const key of ["favourites", "practiceTime"]) await tx.objectStore("settings").delete(key);
+              await tx.objectStore("settings").put({ key: PROFILE_REGISTRY_KEY, value });
+              await tx.done;
+              handedOver = true;
+              profiles.registry = value;
+              profiles.multiUser = true;
+              writeProfileMirror(value);
+              profiles.activeId = id;
+              writeSessionProfile(id);
+              for (const key of migratedLocal) {
+                try {
+                  localStorage.removeItem(key);
+                } catch {
+                }
+              }
+              return registrySnapshot(value);
+            } catch (error) {
+              try {
+                target.close();
+              } catch {
+              }
+              if (!handedOver) {
+                try {
+                  await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`);
+                } catch {
+                }
+              }
+              throw error;
+            }
+          });
+        } finally {
+          release();
+        }
+      });
+    }
+    async function addProfile2(name) {
+      const current = await registry();
+      if (!current?.multiUser) return null;
+      const id = newProfileId();
+      const db = await profileDb(id);
+      db.close();
+      await saveRegistry({ ...current, profiles: [...current.profiles, { id, name }] });
+      return loadProfileRegistry2();
+    }
+    async function renameProfile2(id, name) {
+      const current = await registry();
+      if (!current?.multiUser) return null;
+      await saveRegistry({ ...current, profiles: current.profiles.map((profile) => profile.id === id ? { ...profile, name } : profile) });
+      return loadProfileRegistry2();
+    }
+    function deleteProfile2(id) {
+      return runProfileTransition(async () => {
+        const current = await registry();
+        if (!current?.multiUser || !current.profiles.some((profile) => profile.id === id)) return registrySnapshot(current);
+        if (current.profiles.length <= 1) throw new Error("The last player cannot be deleted.");
+        const release = await beginProfileHandover();
+        try {
+          return await withProfileLock("exclusive", async () => {
+            const latest = await registry();
+            if (!latest?.multiUser || !latest.profiles.some((profile) => profile.id === id)) return registrySnapshot(latest);
+            if (latest.profiles.length <= 1) throw new Error("The last player cannot be deleted.");
+            const wasActive = profiles.activeId === id;
+            if (wasActive && profileDbPromise) {
+              try {
+                (await profileDbPromise).close();
+              } catch {
+              }
+              profileDbPromise = null;
+            }
+            try {
+              await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`, () => {
+                finalizeDeletedProfile(id);
+              });
+            } catch (error) {
+              if (wasActive) {
+                profileDbPromise = profileDb(id);
+                try {
+                  await profileDbPromise;
+                } catch {
+                  profileDbPromise = null;
+                }
+              }
+              throw error;
+            }
+            try {
+              for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);
+            } catch {
+            }
+            const remaining = latest.profiles.filter((profile) => profile.id !== id);
+            await saveRegistry({ ...latest, profiles: remaining });
+            if (wasActive) {
+              profiles.activeId = null;
+              writeSessionProfile(null);
+            }
+            return loadProfileRegistry2();
+          });
+        } finally {
+          release();
+        }
+      });
+    }
+    async function resetLocalSetup2() {
+      await queueSettingsWrite(async () => {
+        const db = await dbPromise, tx = db.transaction(["settings", "profiles"], "readwrite");
+        await tx.objectStore("settings").delete("app");
+        await tx.objectStore("profiles").clear();
+        await tx.done;
+        if (profiles.multiUser && profiles.activeId && profileDbPromise) {
+          try {
+            await writeStore(profileDbPromise, "settings", (store) => store.delete("app"));
+          } catch {
+          }
+        }
+      });
+      clearMidiPreference();
+      try {
+        localStorage.removeItem(personalLocalKey("rudiment-onboarding-skipped"));
+        localStorage.removeItem(personalLocalKey("rudiment-visualisation"));
+        localStorage.removeItem(personalLocalKey("rudiment-notation-theme"));
+        localStorage.removeItem(personalLocalKey("rudiment-library-filters"));
+      } catch {
+      }
+    }
+    function loadSessions2() {
+      return all("sessions");
+    }
+    function setPracticeActive2(active) {
+      return active ? practiceTime.start() : practiceTime.stop();
+    }
+    function loadPracticeTime2() {
+      return practiceTime.read();
+    }
+    function clearHistory2() {
+      return practiceTime.clearHistory();
+    }
+    async function saveProfile2(profile) {
+      const db = await dbPromise;
+      return db.put("profiles", profile);
+    }
+    async function loadProfiles2() {
+      const db = await dbPromise;
+      return db.getAll("profiles");
+    }
+    function saveImport2(hash, name, bytes, metadata) {
+      return put("imports", { hash, name, bytes: Array.from(bytes), metadata, schemaVersion: 1 });
+    }
+    function loadImports2() {
+      return all("imports");
+    }
+    function loadImport2(hash) {
+      return withDataStore2("imports", "readonly", (store) => store.get(hash));
+    }
+    function deleteImport2(hash) {
+      return withDataStore2("imports", "readwrite", (store) => store.delete(hash));
+    }
+    return {
+      withDataStore: withDataStore2,
+      savedHighwayMode: savedHighwayMode2,
+      saveHighwayMode: saveHighwayMode2,
+      savedNotationTheme: savedNotationTheme2,
+      saveNotationTheme: saveNotationTheme2,
+      savedOnboardingSkip: savedOnboardingSkip2,
+      saveOnboardingSkip: saveOnboardingSkip2,
+      savedLibraryFilters: savedLibraryFilters2,
+      saveLibraryFilters: saveLibraryFilters2,
+      saveSession: saveSession2,
+      loadSessions: loadSessions2,
+      loadSessionPage: loadSessionPage2,
+      sessionLoadStats: sessionLoadStats2,
+      loadSessionDetail: loadSessionDetail2,
+      saveWarmUpSession: saveWarmUpSession2,
+      loadWarmUpSessions: loadWarmUpSessions2,
+      clearHistory: clearHistory2,
+      setPracticeActive: setPracticeActive2,
+      loadPracticeTime: loadPracticeTime2,
+      saveSettings: saveSettings2,
+      loadSettings: loadSettings2,
+      saveProfile: saveProfile2,
+      loadProfiles: loadProfiles2,
+      loadProfileRegistry: loadProfileRegistry2,
+      selectProfile: selectProfile2,
+      switchUser: switchUser2,
+      enableMultiUser: enableMultiUser2,
+      addProfile: addProfile2,
+      renameProfile: renameProfile2,
+      deleteProfile: deleteProfile2,
+      resetLocalSetup: resetLocalSetup2,
+      saveImport: saveImport2,
+      loadImports: loadImports2,
+      loadImport: loadImport2,
+      deleteImport: deleteImport2,
+      saveLastImport: saveLastImport2,
+      loadFavourites: loadFavourites2,
+      saveFavourites: saveFavourites2,
+      exportHistory: exportHistory2,
+      importHistory: importHistory2
+    };
+  }
+
   // web/js/bridge.js
-  var DB_NAME = "rudiment";
-  var DB_VERSION = 4;
   var STICKING_PLACEMENT = AnnotationVerticalJustify.BOTTOM;
   var SYSTEM_MARK_BASELINE_CLEARANCE = 24;
   var bridgeUrl = document.currentScript?.src || document.querySelector('script[src*="bridge.js"]')?.src || document.baseURI;
@@ -44359,428 +45195,58 @@ var RudimentBridge = (() => {
   };
   var diagnostics = { ...diagnosticsDefault };
   if (diagnostics.referenceOverlay) document.documentElement.dataset.playheadDebug = "1";
-  function upgradeStores(db) {
-    if (!db.objectStoreNames.contains("sessions")) db.createObjectStore("sessions", { keyPath: "id" });
-    if (!db.objectStoreNames.contains("sessionDetails")) db.createObjectStore("sessionDetails", { keyPath: "id" });
-    if (!db.objectStoreNames.contains("settings")) db.createObjectStore("settings", { keyPath: "key" });
-    if (!db.objectStoreNames.contains("imports")) db.createObjectStore("imports", { keyPath: "hash" });
-    if (!db.objectStoreNames.contains("profiles")) db.createObjectStore("profiles", { keyPath: "id" });
-    if (!db.objectStoreNames.contains("warmUpSessions")) db.createObjectStore("warmUpSessions", { keyPath: "id" });
-  }
-  var dbPromise = openDB(DB_NAME, DB_VERSION, { upgrade: upgradeStores });
-  var PROFILE_REGISTRY_KEY = "profileRegistry";
-  var PROFILE_DB_PREFIX = "rudiment-profile-";
-  var ACTIVE_PROFILE_SESSION_KEY = "rudiment-active-profile";
-  var PROFILE_MIRROR_KEY = "rudiment-profiles";
-  var GLOBAL_SETTING_KEYS = /* @__PURE__ */ new Set(["latencyMs", "onTimeMs", "excellentMs", "snareNote", "snareChannel", "midiBindings"]);
-  var PERSONAL_LOCAL_KEYS = ["rudiment-visualisation", "rudiment-notation-theme", "rudiment-onboarding-skipped", "rudiment-library-filters"];
-  var readSessionProfile = () => {
-    try {
-      return sessionStorage.getItem(ACTIVE_PROFILE_SESSION_KEY);
-    } catch {
-      return null;
+  var storage = createStorage({
+    stopAudio: () => audio.stop(),
+    downloadJson,
+    clearMidiPreference: () => {
+      localStorage.removeItem(MIDI_INPUT_ID_KEY2);
+      localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY2);
     }
-  };
-  var writeSessionProfile = (id) => {
-    try {
-      if (id) sessionStorage.setItem(ACTIVE_PROFILE_SESSION_KEY, id);
-      else sessionStorage.removeItem(ACTIVE_PROFILE_SESSION_KEY);
-    } catch {
-    }
-  };
-  var readProfileMirror = () => {
-    try {
-      return JSON.parse(localStorage.getItem(PROFILE_MIRROR_KEY) || "null");
-    } catch {
-      return null;
-    }
-  };
-  function writeProfileMirror(registry2) {
-    try {
-      if (registry2?.multiUser) localStorage.setItem(PROFILE_MIRROR_KEY, JSON.stringify({ multiUser: true, profiles: registry2.profiles }));
-      else localStorage.removeItem(PROFILE_MIRROR_KEY);
-    } catch {
-    }
-  }
-  var bootMirror = readProfileMirror();
-  var profiles = {
-    registry: bootMirror ? { multiUser: true, profiles: bootMirror.profiles || [] } : null,
-    multiUser: Boolean(bootMirror?.multiUser),
-    activeId: readSessionProfile(),
-    ready: null
-  };
-  if (profiles.multiUser) {
-    const list = profiles.registry.profiles;
-    if (list.length === 1) profiles.activeId = list[0].id;
-    else if (!list.some((profile) => profile.id === profiles.activeId)) profiles.activeId = null;
-  }
-  var personalLocalKey = (name) => {
-    if (!profiles.multiUser) return name;
-    if (profiles.activeId) return `${PROFILE_DB_PREFIX}${profiles.activeId}:${name}`;
-    return `${PROFILE_DB_PREFIX}pending:${name}`;
-  };
-  var profileDbPromise = null;
-  var profileDb = (id) => openDB(`${PROFILE_DB_PREFIX}${id}`, DB_VERSION, { upgrade: upgradeStores });
-  profiles.ready = (async () => {
-    try {
-      let registry2 = (await (await dbPromise).get("settings", PROFILE_REGISTRY_KEY))?.value || null;
-      if (!registry2?.multiUser) {
-        profiles.registry = null;
-        profiles.multiUser = false;
-        profiles.activeId = null;
-        writeProfileMirror(null);
-        return;
-      }
-      registry2 = await reconcileProfileRegistry(registry2);
-      profiles.registry = registry2;
-      profiles.multiUser = true;
-      writeProfileMirror(registry2);
-      const list = registry2.profiles || [];
-      let id = profiles.activeId;
-      if (list.length === 1) id = list[0].id;
-      if (!id || !list.some((profile) => profile.id === id)) {
-        profiles.activeId = null;
-        writeSessionProfile(null);
-        return;
-      }
-      profiles.activeId = id;
-      profileDbPromise = profileDb(id);
-      await profileDbPromise;
-      writeSessionProfile(null);
-    } catch {
-      profiles.registry = null;
-      profiles.multiUser = false;
-      profiles.activeId = null;
-    }
-  })();
-  var PROFILE_DATA_LOCK = "rudiment-profile-data";
-  var profileTransitionGate = null;
-  var profileTransition = Promise.resolve();
-  function withProfileLock(mode, task) {
-    const locks = globalThis.navigator?.locks;
-    if (locks?.request) return locks.request(PROFILE_DATA_LOCK, { mode }, task);
-    return task();
-  }
-  function runProfileTransition(task) {
-    const run = profileTransition.then(task, task);
-    profileTransition = run.catch(() => {
-    });
-    return run;
-  }
-  function beginProfileTransitionGate() {
-    let release;
-    const gate = new Promise((resolve) => {
-      release = resolve;
-    });
-    profileTransitionGate = gate;
-    return () => {
-      if (profileTransitionGate === gate) profileTransitionGate = null;
-      release();
-    };
-  }
-  var waitForProfileTransition = (gate) => gate ? gate : Promise.resolve();
-  var pendingPersonalWrites = /* @__PURE__ */ new Set();
-  var personalWriteErrors = [];
-  function trackPersonalWrite(promise) {
-    const tracked = Promise.resolve(promise).catch((error) => {
-      personalWriteErrors.push(error);
-    }).finally(() => pendingPersonalWrites.delete(tracked));
-    pendingPersonalWrites.add(tracked);
-    return promise;
-  }
-  async function settlePersonalWrites() {
-    while (pendingPersonalWrites.size) await Promise.all([...pendingPersonalWrites]);
-    const error = personalWriteErrors.shift();
-    personalWriteErrors.length = 0;
-    if (error) throw error;
-  }
-  async function dataDb() {
-    await profiles.ready;
-    if (!profiles.multiUser) return dbPromise;
-    if (!profiles.activeId || !profileDbPromise) return null;
-    return profileDbPromise;
-  }
-  function withDataStore(store, mode, task) {
-    const gate = profileTransitionGate;
-    const run = async () => {
-      await waitForProfileTransition(gate);
-      const promise = await dataDb();
-      if (!promise) return void 0;
-      const db = await promise, tx = db.transaction(store, mode);
-      const result = await task(tx.store);
-      await tx.done;
-      return result;
-    };
-    if (mode !== "readwrite") return run();
-    return trackPersonalWrite(
-      (async () => {
-        await waitForProfileTransition(gate);
-        return withProfileLock("shared", run);
-      })()
-    );
-  }
-  var registry = async () => {
-    await profiles.ready;
-    return (await (await dbPromise).get("settings", PROFILE_REGISTRY_KEY))?.value || null;
-  };
-  async function saveRegistry(value) {
-    const db = await dbPromise;
-    await db.put("settings", { key: PROFILE_REGISTRY_KEY, value });
-    profiles.registry = value;
-    profiles.multiUser = Boolean(value?.multiUser);
-    writeProfileMirror(value);
-    return value;
-  }
-  var newProfileId = () => globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  function splitSettings(value) {
-    if (!profiles.multiUser) return { global: value, personal: null };
-    const global2 = {}, personal = {};
-    for (const [key, entry] of Object.entries(value || {})) (GLOBAL_SETTING_KEYS.has(key) ? global2 : personal)[key] = entry;
-    return { global: global2, personal };
-  }
-  var settingsWrites = Promise.resolve();
-  function queueSettingsWrite(task) {
-    const write = settingsWrites.then(task, task);
-    settingsWrites = write.catch(() => {
-    });
-    return write;
-  }
-  async function writeStore(dbPromiseValue, store, mutate) {
-    const db = await dbPromiseValue, tx = db.transaction(store, "readwrite");
-    try {
-      await mutate(tx.store);
-    } catch (error) {
-      try {
-        tx.abort();
-      } catch {
-      }
-      await tx.done.catch(() => {
-      });
-      throw error;
-    }
-    await tx.done;
-  }
-  function saveSettings(value) {
-    const gate = profileTransitionGate;
-    return trackPersonalWrite(queueSettingsWrite(async () => {
-      await waitForProfileTransition(gate);
-      await profiles.ready;
-      const { global: global2, personal } = splitSettings(value);
-      await withProfileLock("shared", async () => {
-        await writeStore(dbPromise, "settings", (store) => store.put({ key: "app", value: global2 }));
-        if (personal && profiles.activeId && profileDbPromise) {
-          await writeStore(profileDbPromise, "settings", (store) => store.put({ key: "app", value: personal }));
-        }
-      });
-    }));
-  }
-  async function loadSettings() {
-    await profiles.ready;
-    const db = await dbPromise;
-    const global2 = (await db.get("settings", "app"))?.value || {};
-    if (!profiles.multiUser || !profiles.activeId || !profileDbPromise) return global2;
-    const personal = (await (await profileDbPromise).get("settings", "app"))?.value || {};
-    return { ...personal, ...global2 };
-  }
+  });
+  var {
+    withDataStore,
+    savedHighwayMode,
+    saveHighwayMode,
+    savedNotationTheme,
+    saveNotationTheme,
+    savedOnboardingSkip,
+    saveOnboardingSkip,
+    savedLibraryFilters,
+    saveLibraryFilters,
+    saveSession,
+    loadSessions,
+    loadSessionPage,
+    sessionLoadStats,
+    loadSessionDetail,
+    saveWarmUpSession,
+    loadWarmUpSessions,
+    clearHistory,
+    setPracticeActive,
+    loadPracticeTime,
+    saveSettings,
+    loadSettings,
+    saveProfile,
+    loadProfiles,
+    loadProfileRegistry,
+    selectProfile,
+    switchUser,
+    enableMultiUser,
+    addProfile,
+    renameProfile,
+    deleteProfile,
+    resetLocalSetup,
+    saveImport,
+    loadImports,
+    loadImport,
+    deleteImport,
+    saveLastImport,
+    loadFavourites,
+    saveFavourites,
+    exportHistory,
+    importHistory
+  } = storage;
   var exerciseLoad = createExerciseLoad({ withDataStore });
   var { loadSavedImport, chooseMidi, loadBundled, loadBundledFromLibrary, fetchBundledMidi, bindDrop } = exerciseLoad;
-  function saveLastImport(hash) {
-    const gate = profileTransitionGate;
-    return trackPersonalWrite(queueSettingsWrite(async () => {
-      await waitForProfileTransition(gate);
-      const promise = await dataDb();
-      if (!promise) return;
-      const db = await promise, tx = db.transaction("settings", "readwrite");
-      const current = await tx.store.get("app");
-      await tx.store.put({ key: "app", value: { ...current?.value || {}, lastImportHash: hash || null } });
-      await tx.done;
-    }));
-  }
-  async function loadFavourites() {
-    return (await withDataStore("settings", "readonly", (store) => store.get("favourites")))?.value || { builtin: [], personal: [] };
-  }
-  async function saveFavourites(value) {
-    return withDataStore("settings", "readwrite", (store) => store.put({ key: "favourites", value }));
-  }
-  var put = async (store, value) => withDataStore(store, "readwrite", (objectStore) => objectStore.put(value));
-  var all = async (store) => await withDataStore(store, "readonly", (objectStore) => objectStore.getAll()) || [];
-  var sessionStores = ["sessions", "sessionDetails"];
-  function saveSession(record) {
-    const { session, detail } = splitSessionRecord(record);
-    const gate = profileTransitionGate;
-    return trackPersonalWrite((async () => {
-      await waitForProfileTransition(gate);
-      return withProfileLock("shared", async () => {
-        const promise = await dataDb();
-        if (!promise) return;
-        const db = await promise, tx = db.transaction(sessionStores, "readwrite");
-        await tx.objectStore("sessions").put(session);
-        await tx.objectStore("sessionDetails").put(detail);
-        await tx.done;
-      });
-    })());
-  }
-  async function loadSessionDetail(id) {
-    return withDataStore("sessionDetails", "readonly", (store) => store.get(id));
-  }
-  function saveWarmUpSession(record) {
-    return put("warmUpSessions", record);
-  }
-  function loadWarmUpSessions() {
-    return all("warmUpSessions");
-  }
-  var sessionLoadStats = { pages: 0, records: 0, peakRecords: 0, detailBytes: 0, peakDetailBytes: 0, finished: false };
-  async function loadSessionPage(afterId, limit) {
-    const promise = await dataDb();
-    if (!promise) return [];
-    const db = await promise, tx = db.transaction("sessions", "readonly");
-    const range2 = afterId == null ? void 0 : IDBKeyRange.lowerBound(afterId, true);
-    const page = [];
-    let cursor = await tx.store.openCursor(range2);
-    while (cursor && page.length < limit) {
-      page.push(cursor.value);
-      cursor = await cursor.continue();
-    }
-    await tx.done;
-    const detailBytes = page.reduce((sum, record) => sum + estimateDetailBytes(record), 0);
-    sessionLoadStats.pages += 1;
-    sessionLoadStats.records += page.length;
-    sessionLoadStats.peakRecords = Math.max(sessionLoadStats.peakRecords, page.length);
-    sessionLoadStats.detailBytes += detailBytes;
-    sessionLoadStats.peakDetailBytes = Math.max(sessionLoadStats.peakDetailBytes, detailBytes);
-    if (page.length < limit) sessionLoadStats.finished = true;
-    return page;
-  }
-  async function exportHistory() {
-    const promise = await dataDb();
-    if (!promise) return;
-    const db = await promise, tx = db.transaction(sessionStores, "readonly");
-    const sessions = await tx.objectStore("sessions").getAll();
-    const details = await tx.objectStore("sessionDetails").getAll();
-    await tx.done;
-    const byId = new Map(details.map((detail) => [detail.id, detail]));
-    const records = sessions.map((session) => joinSessionRecord(session, byId.get(session.id)));
-    downloadJson(JSON.stringify(records, null, 2), "rudiment-history.json");
-  }
-  var HISTORY_IMPORT_MAX_BYTES = 16 * 1024 * 1024;
-  function chooseJsonFile() {
-    return new Promise((resolve) => {
-      const input = document.createElement("input");
-      input.type = "file";
-      input.accept = ".json,application/json";
-      input.onchange = () => resolve(input.files?.[0] || null);
-      input.click();
-    });
-  }
-  async function importHistory() {
-    const file = await chooseJsonFile();
-    if (!file) return null;
-    if (file.size > HISTORY_IMPORT_MAX_BYTES) {
-      throw new Error(`History files larger than ${HISTORY_IMPORT_MAX_BYTES / 1024 / 1024} MB are not supported.`);
-    }
-    const parsed = parseHistoryExport(await file.text());
-    const gate = profileTransitionGate;
-    return trackPersonalWrite((async () => {
-      await waitForProfileTransition(gate);
-      return withProfileLock("shared", async () => {
-        const promise = await dataDb();
-        if (!promise) throw new Error("Choose a player before importing history.");
-        const db = await promise, tx = db.transaction(sessionStores, "readwrite");
-        const sessions = tx.objectStore("sessions"), details = tx.objectStore("sessionDetails");
-        let added = 0, updated = 0, unchanged = 0;
-        for (const record of parsed.records) {
-          const existing = await sessions.get(record.id);
-          const existingFull = existing ? joinSessionRecord(existing, await details.get(record.id)) : null;
-          const { record: winner, action } = mergeSessionRecord(existingFull, record);
-          if (action === "added") added += 1;
-          else if (action === "updated") updated += 1;
-          else {
-            unchanged += 1;
-            continue;
-          }
-          const { session, detail } = splitSessionRecord(winner);
-          await sessions.put(session);
-          await details.put(detail);
-        }
-        await tx.done;
-        return { added, updated, unchanged, fileName: file.name, schemaVersion: parsed.schemaVersion };
-      });
-    })());
-  }
-  var practiceTime = {
-    since: null,
-    timer: null,
-    pending: 0,
-    error: null,
-    writes: Promise.resolve(),
-    checkpoint() {
-      if (this.since === null) return;
-      const now2 = performance.now();
-      this.pending += Math.max(0, now2 - this.since);
-      this.since = now2;
-      this.writes = this.writes.catch(() => {
-      }).then(() => withProfileLock("shared", async () => {
-        const increment = this.pending;
-        if (!increment) return;
-        const promise = await dataDb();
-        if (!promise) return;
-        const db = await promise, tx = db.transaction("settings", "readwrite");
-        const saved = await tx.store.get("practiceTime");
-        const total = Number(saved?.value) || 0;
-        await tx.store.put({ key: "practiceTime", value: total + increment });
-        await tx.done;
-        this.pending -= increment;
-        this.error = null;
-      })).catch((error) => {
-        this.error = error;
-      });
-    },
-    // iPadOS Safari commits IndexedDB readwrite transactions on the main
-    // thread's schedule, so a 5 s cadence put one on that schedule during
-    // otherwise idle playback; an iPad field report of lock-step playhead
-    // hitches matched that periodic signature. stop() (pause, navigation,
-    // visibility change, pagehide) still persists immediately, so only a hard
-    // crash can lose up to 30 s of wall-clock duration — a counter, not scored
-    // history. Desktop WebKit pacing measurements do not reproduce the hitch,
-    // so on-device confirmation is still required.
-    start() {
-      if (this.since !== null) return;
-      this.since = performance.now();
-      this.timer = setInterval(() => this.checkpoint(), 3e4);
-    },
-    stop() {
-      if (this.since === null) return;
-      this.checkpoint();
-      this.since = null;
-      clearInterval(this.timer);
-      this.timer = null;
-    },
-    async read() {
-      if (this.since !== null) this.checkpoint();
-      await this.writes;
-      if (this.error) throw this.error;
-      const promise = await dataDb();
-      if (!promise) return 0;
-      return Number((await (await promise).get("settings", "practiceTime"))?.value) || 0;
-    },
-    async clearHistory() {
-      this.stop();
-      await this.writes;
-      if (this.error) throw this.error;
-      const promise = await dataDb();
-      if (!promise) return;
-      const db = await promise, tx = db.transaction(["sessions", "sessionDetails", "warmUpSessions", "settings"], "readwrite");
-      await tx.objectStore("sessions").clear();
-      await tx.objectStore("sessionDetails").clear();
-      await tx.objectStore("warmUpSessions").clear();
-      await tx.objectStore("settings").delete("practiceTime");
-      await tx.done;
-    }
-  };
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") practiceTime.stop();
-  });
-  window.addEventListener("pagehide", () => practiceTime.stop());
   var wakeLock = {
     handle: null,
     generation: 0,
@@ -44944,63 +45410,6 @@ var RudimentBridge = (() => {
   function highwayExerciseChanged() {
     presentation.exerciseChanged();
     if (highwaySelected && !presentation.isActive()) mountHighway();
-  }
-  function savedHighwayMode() {
-    try {
-      return localStorage.getItem(personalLocalKey("rudiment-visualisation")) === "highway";
-    } catch {
-      return false;
-    }
-  }
-  function saveHighwayMode(selected) {
-    try {
-      localStorage.setItem(personalLocalKey("rudiment-visualisation"), selected ? "highway" : "notation");
-    } catch {
-    }
-  }
-  function savedNotationTheme() {
-    try {
-      return localStorage.getItem(personalLocalKey("rudiment-notation-theme")) !== "light";
-    } catch {
-      return true;
-    }
-  }
-  function savedOnboardingSkip() {
-    try {
-      return localStorage.getItem(personalLocalKey("rudiment-onboarding-skipped")) === "true";
-    } catch {
-      return false;
-    }
-  }
-  function saveOnboardingSkip(skip) {
-    try {
-      localStorage.setItem(personalLocalKey("rudiment-onboarding-skipped"), skip ? "true" : "false");
-    } catch {
-    }
-  }
-  function saveNotationTheme(dark) {
-    try {
-      localStorage.setItem(personalLocalKey("rudiment-notation-theme"), dark ? "dark" : "light");
-    } catch {
-    }
-  }
-  function savedLibraryFilters() {
-    try {
-      return JSON.parse(localStorage.getItem(personalLocalKey("rudiment-library-filters")) || "null");
-    } catch {
-      return null;
-    }
-  }
-  function saveLibraryFilters(value) {
-    try {
-      const key = personalLocalKey("rudiment-library-filters");
-      if (value == null) {
-        localStorage.removeItem(key);
-      } else {
-        localStorage.setItem(key, JSON.stringify(value));
-      }
-    } catch {
-    }
   }
   function tempoAtBeat(beat, map, initialBpm) {
     let bpm = initialBpm;
@@ -47361,265 +47770,6 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
   function downloadJson(value, name) {
     downloadText(value, name, "application/json");
   }
-  function registrySnapshot(value) {
-    const list = value?.profiles || [];
-    const activeId = profiles.activeId || null;
-    return { multiUser: Boolean(value?.multiUser), profiles: list.map(({ id, name }) => ({ id, name })), activeId, needsSelection: Boolean(value?.multiUser) && list.length > 1 && !activeId };
-  }
-  async function loadProfileRegistry() {
-    await profiles.ready;
-    return registrySnapshot(await registry());
-  }
-  async function flushPersonalState() {
-    try {
-      practiceTime.stop();
-    } catch {
-    }
-    try {
-      audio.stop();
-    } catch {
-    }
-    await settingsWrites;
-    await practiceTime.writes;
-    if (practiceTime.error) throw practiceTime.error;
-    await settlePersonalWrites();
-  }
-  async function selectProfile(id) {
-    const list = profiles.registry?.profiles || [];
-    if (!list.some((profile) => profile.id === id)) return false;
-    await flushPersonalState();
-    writeSessionProfile(id);
-    location.reload();
-    return true;
-  }
-  async function switchUser() {
-    await flushPersonalState();
-    writeSessionProfile(null);
-    location.reload();
-  }
-  function deleteProfileDatabase(name, onLateSuccess) {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.deleteDatabase(name);
-      let blocked = false;
-      request.onerror = () => reject(request.error || new Error(`Could not delete ${name}.`));
-      request.onblocked = () => {
-        blocked = true;
-        reject(new Error("Close Rudiment in other tabs, then delete the player again."));
-      };
-      request.onsuccess = () => {
-        if (blocked) {
-          onLateSuccess?.();
-        } else {
-          resolve();
-        }
-      };
-    });
-  }
-  async function finalizeDeletedProfile(id) {
-    try {
-      const current = await registry();
-      if (!current?.multiUser || !current.profiles.some((profile) => profile.id === id)) return;
-      await saveRegistry({ ...current, profiles: current.profiles.filter((profile) => profile.id !== id) });
-      if (profiles.activeId === id) {
-        profiles.activeId = null;
-        writeSessionProfile(null);
-      }
-      try {
-        for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);
-      } catch {
-      }
-    } catch {
-    }
-  }
-  async function reconcileProfileRegistry(value) {
-    if (!value?.multiUser || !globalThis.indexedDB?.databases) return value;
-    let names;
-    try {
-      names = new Set((await indexedDB.databases()).map((database) => database.name));
-    } catch {
-      return value;
-    }
-    const kept = value.profiles.filter((profile) => names.has(`${PROFILE_DB_PREFIX}${profile.id}`));
-    if (kept.length === value.profiles.length || kept.length === 0) return value;
-    const next = { ...value, profiles: kept };
-    try {
-      const db = await dbPromise;
-      await db.put("settings", { key: PROFILE_REGISTRY_KEY, value: next });
-      for (const profile of value.profiles) {
-        if (kept.some((entry) => entry.id === profile.id)) continue;
-        for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${profile.id}:${key}`);
-      }
-    } catch {
-      return value;
-    }
-    return next;
-  }
-  async function copyStore(source, target, store) {
-    const values = await source.getAll(store);
-    if (values.length) {
-      const tx = target.transaction(store, "readwrite");
-      for (const value of values) tx.store.put(value);
-      await tx.done;
-    }
-    if (await target.count(store) < values.length) throw new Error(`Could not copy ${store}.`);
-    return values.length;
-  }
-  async function beginProfileHandover() {
-    try {
-      practiceTime.stop();
-    } catch {
-    }
-    try {
-      audio.stop();
-    } catch {
-    }
-    await settingsWrites;
-    await practiceTime.writes;
-    if (practiceTime.error) throw practiceTime.error;
-    const release = beginProfileTransitionGate();
-    await Promise.all([...pendingPersonalWrites]);
-    return release;
-  }
-  function enableMultiUser(name) {
-    return runProfileTransition(async () => {
-      await profiles.ready;
-      const existing = await registry();
-      if (existing?.multiUser) return registrySnapshot(existing);
-      const release = await beginProfileHandover();
-      try {
-        return await withProfileLock("exclusive", async () => {
-          const current = await registry();
-          if (current?.multiUser) return registrySnapshot(current);
-          const db = await dbPromise;
-          const id = newProfileId();
-          const target = await profileDb(id);
-          const migratedStores = ["sessions", "sessionDetails", "warmUpSessions", "imports"];
-          let handedOver = false;
-          try {
-            for (const store of migratedStores) await copyStore(db, target, store);
-            const app = (await db.get("settings", "app"))?.value || {};
-            const globalSettings = {}, personalSettings = {};
-            for (const [key, value2] of Object.entries(app)) (GLOBAL_SETTING_KEYS.has(key) ? globalSettings : personalSettings)[key] = value2;
-            await target.put("settings", { key: "app", value: personalSettings });
-            for (const key of ["favourites", "practiceTime"]) {
-              const saved = await db.get("settings", key);
-              if (saved) await target.put("settings", saved);
-            }
-            const migratedLocal = [];
-            for (const key of PERSONAL_LOCAL_KEYS) {
-              const saved = localStorage.getItem(key);
-              if (saved === null) continue;
-              const migratedKey = `${PROFILE_DB_PREFIX}${id}:${key}`;
-              localStorage.setItem(migratedKey, saved);
-              if (localStorage.getItem(migratedKey) !== saved) throw new Error(`Could not migrate ${key}.`);
-              migratedLocal.push(key);
-            }
-            target.close();
-            const value = { version: 1, multiUser: true, profiles: [{ id, name }] };
-            const tx = db.transaction([...migratedStores, "settings"], "readwrite");
-            for (const store of migratedStores) await tx.objectStore(store).clear();
-            await tx.objectStore("settings").put({ key: "app", value: globalSettings });
-            for (const key of ["favourites", "practiceTime"]) await tx.objectStore("settings").delete(key);
-            await tx.objectStore("settings").put({ key: PROFILE_REGISTRY_KEY, value });
-            await tx.done;
-            handedOver = true;
-            profiles.registry = value;
-            profiles.multiUser = true;
-            writeProfileMirror(value);
-            profiles.activeId = id;
-            writeSessionProfile(id);
-            for (const key of migratedLocal) {
-              try {
-                localStorage.removeItem(key);
-              } catch {
-              }
-            }
-            return registrySnapshot(value);
-          } catch (error) {
-            try {
-              target.close();
-            } catch {
-            }
-            if (!handedOver) {
-              try {
-                await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`);
-              } catch {
-              }
-            }
-            throw error;
-          }
-        });
-      } finally {
-        release();
-      }
-    });
-  }
-  async function addProfile(name) {
-    const current = await registry();
-    if (!current?.multiUser) return null;
-    const id = newProfileId();
-    const db = await profileDb(id);
-    db.close();
-    await saveRegistry({ ...current, profiles: [...current.profiles, { id, name }] });
-    return loadProfileRegistry();
-  }
-  async function renameProfile(id, name) {
-    const current = await registry();
-    if (!current?.multiUser) return null;
-    await saveRegistry({ ...current, profiles: current.profiles.map((profile) => profile.id === id ? { ...profile, name } : profile) });
-    return loadProfileRegistry();
-  }
-  function deleteProfile(id) {
-    return runProfileTransition(async () => {
-      const current = await registry();
-      if (!current?.multiUser || !current.profiles.some((profile) => profile.id === id)) return registrySnapshot(current);
-      if (current.profiles.length <= 1) throw new Error("The last player cannot be deleted.");
-      const release = await beginProfileHandover();
-      try {
-        return await withProfileLock("exclusive", async () => {
-          const latest = await registry();
-          if (!latest?.multiUser || !latest.profiles.some((profile) => profile.id === id)) return registrySnapshot(latest);
-          if (latest.profiles.length <= 1) throw new Error("The last player cannot be deleted.");
-          const wasActive = profiles.activeId === id;
-          if (wasActive && profileDbPromise) {
-            try {
-              (await profileDbPromise).close();
-            } catch {
-            }
-            profileDbPromise = null;
-          }
-          try {
-            await deleteProfileDatabase(`${PROFILE_DB_PREFIX}${id}`, () => {
-              finalizeDeletedProfile(id);
-            });
-          } catch (error) {
-            if (wasActive) {
-              profileDbPromise = profileDb(id);
-              try {
-                await profileDbPromise;
-              } catch {
-                profileDbPromise = null;
-              }
-            }
-            throw error;
-          }
-          try {
-            for (const key of PERSONAL_LOCAL_KEYS) localStorage.removeItem(`${PROFILE_DB_PREFIX}${id}:${key}`);
-          } catch {
-          }
-          const remaining = latest.profiles.filter((profile) => profile.id !== id);
-          await saveRegistry({ ...latest, profiles: remaining });
-          if (wasActive) {
-            profiles.activeId = null;
-            writeSessionProfile(null);
-          }
-          return loadProfileRegistry();
-        });
-      } finally {
-        release();
-      }
-    });
-  }
   window.rudiment = {
     bindPresentationSnapshot: (provider) => presentation.bind(provider),
     unbindPresentation: () => {
@@ -47696,26 +47846,20 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     bridgeBuild: () => BRIDGE_BUILD,
     playheadHudSnapshot: () => playheadHud.snapshot(),
     saveSession,
-    loadSessions: () => all("sessions"),
+    loadSessions,
     loadSessionPage,
     sessionLoadStats: () => ({ ...sessionLoadStats }),
     loadSessionDetail,
     saveWarmUpSession,
     loadWarmUpSessions,
-    clearHistory: () => practiceTime.clearHistory(),
-    setPracticeActive: (active) => active ? practiceTime.start() : practiceTime.stop(),
+    clearHistory,
+    setPracticeActive,
     setWakeLockActive: (active) => wakeLock.setActive(Boolean(active)),
-    loadPracticeTime: () => practiceTime.read(),
+    loadPracticeTime,
     saveSettings,
     loadSettings,
-    saveProfile: async (profile) => {
-      const db = await dbPromise;
-      return db.put("profiles", profile);
-    },
-    loadProfiles: async () => {
-      const db = await dbPromise;
-      return db.getAll("profiles");
-    },
+    saveProfile,
+    loadProfiles,
     loadProfileRegistry,
     selectProfile,
     switchUser,
@@ -47723,34 +47867,12 @@ ${this.frames.map((frame) => columns.map((column) => value(frame[column])).join(
     addProfile,
     renameProfile,
     deleteProfile,
-    resetLocalSetup: async () => {
-      await queueSettingsWrite(async () => {
-        const db = await dbPromise, tx = db.transaction(["settings", "profiles"], "readwrite");
-        await tx.objectStore("settings").delete("app");
-        await tx.objectStore("profiles").clear();
-        await tx.done;
-        if (profiles.multiUser && profiles.activeId && profileDbPromise) {
-          try {
-            await writeStore(profileDbPromise, "settings", (store) => store.delete("app"));
-          } catch {
-          }
-        }
-      });
-      localStorage.removeItem(MIDI_INPUT_ID_KEY2);
-      localStorage.removeItem(MIDI_INPUT_IDENTITY_KEY2);
-      try {
-        localStorage.removeItem(personalLocalKey("rudiment-onboarding-skipped"));
-        localStorage.removeItem(personalLocalKey("rudiment-visualisation"));
-        localStorage.removeItem(personalLocalKey("rudiment-notation-theme"));
-        localStorage.removeItem(personalLocalKey("rudiment-library-filters"));
-      } catch {
-      }
-    },
-    saveImport: (hash, name, bytes, metadata) => put("imports", { hash, name, bytes: Array.from(bytes), metadata, schemaVersion: 1 }),
-    loadImports: () => all("imports"),
-    loadImport: (hash) => withDataStore("imports", "readonly", (store) => store.get(hash)),
+    resetLocalSetup,
+    saveImport,
+    loadImports,
+    loadImport,
     loadSavedImport,
-    deleteImport: (hash) => withDataStore("imports", "readwrite", (store) => store.delete(hash)),
+    deleteImport,
     saveLastImport,
     loadFavourites,
     saveFavourites,
