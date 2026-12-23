@@ -1,0 +1,57 @@
+/* The adaptive status line and the timing-key legend occupy the fourth
+   transport column beside the compact Adaptive toggle, which sits
+   immediately to the right of the Start button (issue 168). The status
+   replaces the legend while an adaptive session owns the run. */
+.adaptive-status{display:block;min-width:0;margin:0;align-self:center;color:#94a19a;font-size:11px;line-height:1.4}
+.adaptive-status button{min-height:32px;padding:0 12px;border:1px solid #3a4741;border-radius:9px;background:#1b231f;color:#cbd6d0;font-size:11px;font-weight:800}
+.adaptive-status button.primary{background:linear-gradient(180deg,#82dbc7,#62c4ae);color:#09241d;border-color:#62c4ae}
+/* Portrait phones keep the status on its own row inside the transport box
+   (the box is borderless and transparent, so this matches the previous
+   row-below-the-transport placement) instead of a cramped fourth column. */
+@media(max-width:700px) and (orientation:portrait){.transport{height:auto}.adaptive-status,.coach-plan{grid-column:1/-1}}
+/* Coach C03: the compact pre-start plan. It occupies the same fourth
+   transport column as the live status and names the exact selection, tempo
+   and first objective before the player commits. Text only, no stars. */
+.coach-plan{display:grid;gap:1px;min-width:0;margin:0;align-self:center;color:#94a19a;font-size:11px;line-height:1.35}
+.coach-plan-headline{color:#d7e2dc;font:800 11px var(--font-ui);overflow-wrap:anywhere}
+.coach-plan-detail{display:block;color:#94a19a}
+@media(max-width:700px){.coach-plan{font-size:10px}.coach-plan-headline{font-size:10px}}
+/* The adaptive transition announcement (issue 208): a brief, restrained,
+   centrally positioned factual splash shown only during the count-in before
+   the upcoming attempt. It is non-interactive (pointer-events:none), never
+   blocks playback and is cleared when the transport runs; the global
+   prefers-reduced-motion rule flattens its opacity entrance. The dark
+   surface and teal heading reuse the shell's adaptive accent tokens so it
+   reads on both the paper score and the dark highway. */
+.adaptive-splash{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;gap:5px;padding:14px 22px;width:max-content;max-width:calc(100% - 24px);border:1px solid #31423a;border-radius:14px;background:#17221ee8;color:#e6efea;text-align:center;pointer-events:none;box-shadow:0 18px 44px #00000059;animation:adaptive-splash-in .22s ease-out;z-index:5}
+.adaptive-splash-heading{font:800 15px var(--font-ui);letter-spacing:.02em;color:#7ff0da}
+.adaptive-splash-detail{font:500 12px/1.45 var(--font-ui);color:#aebbb5}
+@keyframes adaptive-splash-in{from{opacity:0}to{opacity:1}}
+/* Coach timing cue (issues 533 and 638): a compact action-first text line in
+   the notation's own grid cell. It sits at the top of the score so it cannot
+   cover the current notes at narrow widths, never intercepts pointer input,
+   and carries no transport glyphs. Only opacity animates; the DOM attribute
+   changes on a cue transition, never per hit. The default is the light score
+   surface, where bright mint fails contrast: use deep teal there and the mint
+   accent only on the supported dark surfaces. */
+.coach-cue{grid-row:2;grid-column:1;align-self:start;justify-self:center;z-index:6;display:block;max-width:min(70%,260px);padding:2px 8px;color:#143d35;text-align:center;pointer-events:none;contain:layout paint style}
+/* Reserve the cue's band at the top of the notation cell. Without it the cue
+   overlays the first system, which is where the current notes are at narrow
+   widths. The notation scrolls below the reserved band. */
+.score-card:has(.coach-cue) .notation{padding-top:24px}
+.score-card.notation-dark .coach-cue,.score-card.highway-active .coach-cue{color:var(--teal)}
+.coach-cue-label{display:block;opacity:0;font:800 13px var(--font-ui);letter-spacing:.02em;text-transform:uppercase;transition:opacity .18s ease,transform .18s ease;will-change:opacity,transform}
+.coach-cue:not([data-cue=neutral]) .coach-cue-label{opacity:1}
+@media(max-width:700px){.coach-cue{max-width:min(86%,220px);padding:1px 4px}.coach-cue-label{font-size:11px}.score-card:has(.coach-cue) .notation{padding-top:20px}}
+@media(prefers-reduced-motion:reduce){.coach-cue-label{transition:none}}
+/* #361: dismissible practice diagnosis. A quiet inline card, never a modal,
+   and it offers no automated cycle before that slice exists. */
+.diagnosis-prompt{display:grid;gap:8px;margin:8px 0;padding:12px 14px;border:1px solid #31423a;border-left:3px solid var(--teal);border-radius:12px;background:#17221e;color:#e6efea}
+.diagnosis-heading{font:800 13px var(--font-ui);letter-spacing:.02em;color:#7ff0da}
+.diagnosis-explanation{font:500 12px/1.45 var(--font-ui);color:#aebbb5}
+.diagnosis-actions{display:flex;flex-wrap:wrap;gap:8px}
+.diagnosis-actions button{min-height:34px;padding:0 12px;border:1px solid #3a4741;border-radius:9px;background:#1b231f;color:#cbd6d0;font-size:11px;font-weight:800}
+.diagnosis-actions button:hover{border-color:#53665d;background:#222d28}
+.diagnosis-actions button.primary{border-color:var(--teal);background:linear-gradient(180deg,#82dbc7,#62c4ae);color:#09241d}
+.diagnosis-actions button.primary:hover{background:linear-gradient(180deg,#93e4d1,#6fd0ba)}
+@media(max-width:700px){.diagnosis-prompt{margin:6px 0;padding:10px}.diagnosis-actions button{flex:1 1 auto}}
