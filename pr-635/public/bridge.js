@@ -18134,7 +18134,7 @@ var RudimentBridge = (() => {
           group = null;
         }
         if (!group) {
-          group = element("g", { class: "highway-note", role: "img", "data-note-id": note.id, "data-iteration": note.iteration, "data-signature": signature, "data-grace": note.grace, "data-instrument": note.instrument, "data-lane": note.lane, "data-articulation": note.articulation });
+          group = element("g", { class: "highway-note", role: "img", "data-note-id": note.id, "data-iteration": note.iteration, "data-signature": signature, "data-grace": note.grace, "data-instrument": note.instrument, "data-lane": note.lane, "data-articulation": note.articulation, "data-hand": note.hand ?? "", "data-accent": note.accent });
           group.append(element("rect", { x: -9, y: -11, width: 18, height: 22, rx: 5 }));
           if (note.instrument === "closed_hat" || note.instrument === "pedal_hat" || note.instrument === "open_hat") {
             const articulation = element("text", { class: "highway-hat-articulation", x: 0, y: 4, "text-anchor": "middle" });
@@ -45504,6 +45504,23 @@ var RudimentBridge = (() => {
         }
         rowTickablesByRow.push(rowTickables);
       }
+      const tiePairs = [];
+      {
+        const ticksPerBeat = Number(exercise.ticks_per_beat);
+        if (Number.isFinite(ticksPerBeat) && ticksPerBeat > 0) {
+          const lastByPitch = /* @__PURE__ */ new Map();
+          const ordered = [...notesMeta].sort((left, right) => left.beat - right.beat || left.row - right.row);
+          for (const meta of ordered) {
+            if (meta.hit.grace) continue;
+            const previous = lastByPitch.get(meta.key);
+            if (previous && meta.beat > previous.beat + 1e-3 && previous.hit.raw_duration_ticks != null) {
+              const gateEnd = previous.beat + previous.hit.raw_duration_ticks / ticksPerBeat;
+              if (gateEnd > meta.beat + 1e-3) tiePairs.push([previous, meta]);
+            }
+            lastByPitch.set(meta.key, meta);
+          }
+        }
+      }
       let gridPad = Infinity;
       for (const duration of barSlotDurations.values()) if (duration < gridPad) gridPad = duration;
       if (!Number.isFinite(gridPad) || gridPad <= 0) gridPad = 0;
@@ -45536,6 +45553,17 @@ var RudimentBridge = (() => {
         voice.draw(context2, staves[row]);
         for (const tickable of rowTickables) if (tickable.isRest?.()) tickable.getSVGElement?.()?.setAttribute("data-score-rest", "true");
         context2.closeGroup();
+      }
+      for (const [first, last] of tiePairs) {
+        const ties = first.row === last.row ? [new StaveTie({ firstNote: first.note, lastNote: last.note, firstIndexes: [first.headIndex], lastIndexes: [last.headIndex] })] : [
+          new StaveTie({ firstNote: first.note, firstIndexes: [first.headIndex] }),
+          new StaveTie({ lastNote: last.note, lastIndexes: [last.headIndex] })
+        ];
+        for (const tie of ties) {
+          context2.openGroup("score-tie")?.setAttribute("data-tie-from", first.hit.id ?? "");
+          tie.setContext(context2).draw();
+          context2.closeGroup();
+        }
       }
       const beamsByRow = Array.from({ length: lineCount }, () => []), tupletsByRow = Array.from({ length: lineCount }, () => []);
       for (const { element: beam, row } of beams) beamsByRow[row]?.push(beam);
