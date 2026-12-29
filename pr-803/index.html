@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#111513" />
+    <meta name="description" content="Notation-led rudiment practice for electronic drums" />
+    <title>Rudiment — deliberate drum practice</title>
+    <link rel="icon" href="public/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles-3b038371ba16bd9e.css" integrity="sha384-Num4pWhmJVOF6jZAw6/ddgk9TWX3RvN3CL4SPPI1lzoBKfHH3f0OwCS/BLCmLQq8"/>
+    <link rel="stylesheet" href="./library-fa1974897085b1a3.css" integrity="sha384-KGluJSAhodM9wwMAnFkSA9VKG5b8v8pMYmo0KkV1s80veNF/wnWvEZijDek5ETIs"/>
+    <link rel="stylesheet" href="./pathways-8029aca2c8a6cb99.css" integrity="sha384-MN+KlxTVHdvGY14vl9iiGbEe4jVAvdvZCs1oq0sd6VSRXsf5Vh2SxF0t7LofvJR7"/>
+    <link rel="stylesheet" href="./workspace-44ba3ced98134438.css" integrity="sha384-xqoil95kxr2DeQsgyyAPQclXxDQ3wvj/ZwOzNJUqvm62DYWHVSsw9W9vD/HiHV5T"/>
+    <link rel="stylesheet" href="./coach-1db0e97d26100ff7.css" integrity="sha384-maqVI047FHWkg4PpbDZJHe7/PLFZ69HZMTqTEjLI9RzoAPWMKqJq8198sIPM60Z7"/>
+    <link rel="stylesheet" href="./overrides-50edadf2cb88a351.css" integrity="sha384-nVwhj0Lsi8nw7nrAyP9Wjj8rjoHptPYlSWMoV+lO0D+6gdQFx6MCxCPLRa+FiGmC"/>
+    
+    <script>
+      // Diagnostic-only redirect: hand the page over to the standalone
+      // animation demo before the app bundle loads. No effect otherwise.
+      if (new URLSearchParams(location.search).get('animation-demo') === '1')
+        location.replace('./public/animation-demo.html' + location.search);
+    </script>
+    <script src="public/bridge.js?v=20261203-1"></script>
+  <link rel="modulepreload" href="./rudiment-web-c2a8a6ac881d0e8c.js" crossorigin="anonymous" integrity="sha384-dU/itNSetaTu1aTibguD8NAJfQ6BO/N8O/jMdWDpU6ibwNY/tujQn3mh7G7yV477"><link rel="preload" href="./rudiment-web-b6e459de6effda2b_bg.wasm" crossorigin="anonymous" integrity="sha384-n+51s2tgzMbJ+J76pPW4X7HCISIzGNULv/Wq6GmUiF29s035HFYcSAqvmZg6DTbv" as="fetch" type="application/wasm"></head>
+  <body>
+<script type="module">
+import init, * as bindings from './rudiment-web-c2a8a6ac881d0e8c.js';
+const wasm = await init({ module_or_path: './rudiment-web-b6e459de6effda2b_bg.wasm' });
+
+
+window.wasmBindings = bindings;
+
+
+dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
+
+</script></body>
+</html>
